@@ -1,0 +1,654 @@
+/**
+ * Novara Financial — Customer Account Provisioning Service
+ * Stage 1, Prompt 06
+ *
+ * Implements business logic for:
+ * - Customer account provisioning for approved individual onboarding applications
+ * - Duplicate provisioning prevention
+ * - Market and currency validation (USD, BRL, XAF)
+ * - Strict lifecycle state transitions (Activate, Restrict, Suspend, Close)
+ * - Derived ledger balance integration (no mutable balance columns)
+ * - Ownership isolation and audit trail recording
+ */
+
+import crypto from 'node:crypto';
+import {
+  CustomerAccount,
+  CustomerAccountWithBalance,
+  CustomerAccountStatus,
+  AccountStatusHistoryRecord,
+  AccountAuditEvent,
+} from '@novara/shared';
+import {
+  CustomerAccountRepository,
+  customerAccountRepository,
+  AccountListFilter,
+} from './customer-account.repository.ts';
+import {
+  LedgerProvisioningService,
+  ledgerProvisioningService,
+} from './ledger-provisioning.service.ts';
+import {
+  AccountLifecycleManager,
+} from './accounts-lifecycle.ts';
+import {
+  AccountNotFoundError,
+  DuplicateAccountError,
+  UnsupportedAccountCurrencyError,
+  UnapprovedCustomerError,
+  BusinessAccountProhibitedError,
+  AccountOwnershipError,
+} from './accounts.types.ts';
+import { authStore } from '../auth/auth-store.service.ts';
+import { onboardingStore } from '../onboarding/onboarding-store.service.ts';
+import { getMarketConfig } from '../onboarding/market-registry.ts';
+import { ledgerStore } from '@novara/database';
+import { StructuredLogger } from '../common/logger/structured-logger.service.ts';
+import { notificationsService } from '../notifications/notifications.service.ts';
+
+export interface ProvisionAccountParams {
+  customerId?: string;
+  currency: 'USD' | 'BRL' | 'XAF';
+  accountType?: 'WALLET' | 'CHECKING' | 'SAVINGS';
+  applicationId?: string;
+}
+
+export class AccountsService {
+  private readonly logger = new StructuredLogger('AccountsService');
+
+  constructor(
+    private readonly repository: CustomerAccountRepository = customerAccountRepository,
+    private readonly ledgerService: LedgerProvisioningService = ledgerProvisioningService,
+  ) {}
+
+  /**
+   * Helper to verify ownership or staff privileges
+   */
+  private verifyAccess(account: CustomerAccount, requestingUserId: string, requestingRole: string): void {
+    const isOwner = account.customerId === requestingUserId;
+    const isStaff = [
+      'SUPER_ADMIN',
+      'COMPLIANCE_OFFICER',
+      'FINANCE_OPERATOR',
+      'SUPPORT',
+      'READ_ONLY_AUDITOR',
+    ].includes(requestingRole);
+
+    if (!isOwner && !isStaff) {
+      throw new AccountOwnershipError(
+        'Access denied: Customer accounts are strictly isolated to the authorized customer.',
+      );
+    }
+  }
+
+  /**
+   * Provision a simulated internal customer account
+   */
+  public async provisionAccount(
+    params: ProvisionAccountParams,
+    actorId: string,
+    actorRole: string,
+  ): Promise<CustomerAccountWithBalance> {
+    const targetCustomerId = params.customerId || actorId;
+
+    // Ownership check: If actor is not staff, they can only provision for themselves
+    const isStaff = ['SUPER_ADMIN', 'COMPLIANCE_OFFICER', 'FINANCE_OPERATOR'].includes(actorRole);
+    if (!isStaff && targetCustomerId !== actorId) {
+      throw new AccountOwnershipError('Customers cannot provision accounts on behalf of other users.');
+    }
+
+    // 1. Verify User exists and check Role
+    const user = authStore.findUserById(targetCustomerId);
+    if (!user) {
+      throw new AccountNotFoundError(targetCustomerId);
+    }
+
+    if (user.role === 'BUSINESS') {
+      throw new BusinessAccountProhibitedError(targetCustomerId);
+    }
+
+    // 2. Verify Onboarding Application is APPROVED
+    let application = params.applicationId
+      ? onboardingStore.findApplicationById(params.applicationId)
+      : onboardingStore.findApplicationByUserId(targetCustomerId);
+
+    if (!application || application.status !== 'APPROVED') {
+      throw new UnapprovedCustomerError(targetCustomerId, application?.status);
+    }
+
+    // 3. Currency and Market Validation
+    const currency = params.currency.toUpperCase() as 'USD' | 'BRL' | 'XAF';
+    const permittedCurrencies = ['USD', 'BRL', 'XAF'];
+    if (!permittedCurrencies.includes(currency)) {
+      throw new UnsupportedAccountCurrencyError(currency, application.market);
+    }
+
+    const marketRule = getMarketConfig(application.market);
+    if (!marketRule.supportedCurrencies.includes(currency)) {
+      throw new UnsupportedAccountCurrencyError(currency, application.market);
+    }
+
+    // 4. Duplicate Account Prevention
+    const existingAccount = await this.repository.findByCustomerAndCurrency(targetCustomerId, currency);
+    if (existingAccount && existingAccount.status !== 'CLOSED') {
+      throw new DuplicateAccountError(targetCustomerId, currency);
+    }
+
+    // 5. Generate identifiers
+    const accountId = `acc-${crypto.randomUUID()}`;
+    const accountType = params.accountType || 'WALLET';
+    const randomSuffix = Math.floor(100000 + Math.random() * 900000);
+    const simulatedAccountNumber = `SIM-NOVARA-${marketRule.marketCode}-${currency}-${randomSuffix}`;
+    const nowIso = new Date().toISOString();
+
+    // 6. Provision General Ledger Liability Account
+    const ledgerResult = await this.ledgerService.provisionCustomerLedgerAccount({
+      customerAccountId: accountId,
+      customerId: targetCustomerId,
+      currency,
+      accountType,
+      simulatedAccountNumber,
+    });
+
+    // 7. Persist Account Record
+    const newAccount: CustomerAccount = {
+      id: accountId,
+      accountNumber: simulatedAccountNumber,
+      customerId: targetCustomerId,
+      currency,
+      accountType,
+      status: 'ACTIVE',
+      market: marketRule.marketCode,
+      ledgerAccountId: ledgerResult.ledgerAccountId,
+      isRestricted: false,
+      restrictionReason: null,
+      restrictedAt: null,
+      suspendedReason: null,
+      suspendedAt: null,
+      closedReason: null,
+      closedAt: null,
+      activatedAt: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      disclaimer:
+        'Simulated internal digital account for development and demonstration purposes only. Not a live bank deposit account.',
+    };
+
+    await this.repository.save(newAccount);
+
+    // 8. Record Status History & Audit Event
+    await this.repository.recordStatusHistory({
+      id: `sh-${crypto.randomUUID()}`,
+      accountId,
+      fromStatus: 'PENDING_ACTIVATION',
+      toStatus: 'ACTIVE',
+      reason: 'Initial account provisioning for verified customer',
+      changedBy: actorId,
+      changedAt: nowIso,
+      metadata: {
+        applicationId: application.id,
+        market: marketRule.marketCode,
+        currency,
+        accountType,
+      },
+    });
+
+    await this.repository.recordAuditEvent({
+      id: `aud-${crypto.randomUUID()}`,
+      accountId,
+      actorId,
+      action: 'ACCOUNT_PROVISIONED',
+      reason: `Provisioned ${currency} ${accountType} for customer ${targetCustomerId}`,
+      metadata: {
+        simulatedAccountNumber,
+        ledgerAccountId: ledgerResult.ledgerAccountId,
+        ledgerAccountNumber: ledgerResult.ledgerAccountNumber,
+      },
+      timestamp: nowIso,
+    });
+
+    this.logger.info(`Customer account successfully provisioned: ${accountId}`, {
+      accountId,
+      customerId: targetCustomerId,
+      currency,
+      ledgerAccountId: ledgerResult.ledgerAccountId,
+    });
+
+    const balance = await this.ledgerService.getDerivedBalance(newAccount.ledgerAccountId);
+    return {
+      ...newAccount,
+      balance,
+    };
+  }
+
+  /**
+   * Get single account details with derived balance
+   */
+  public async getAccountById(
+    accountId: string,
+    requestingUserId: string,
+    requestingRole: string,
+  ): Promise<CustomerAccountWithBalance> {
+    const account = await this.repository.findById(accountId);
+    if (!account) {
+      throw new AccountNotFoundError(accountId);
+    }
+
+    this.verifyAccess(account, requestingUserId, requestingRole);
+    const balance = await this.ledgerService.getDerivedBalance(account.ledgerAccountId);
+
+    return {
+      ...account,
+      balance,
+    };
+  }
+
+  /**
+   * List accounts with ownership filtering and derived balances
+   */
+  public async listAccounts(
+    filter: AccountListFilter,
+    requestingUserId: string,
+    requestingRole: string,
+  ): Promise<CustomerAccountWithBalance[]> {
+    const isStaff = [
+      'SUPER_ADMIN',
+      'COMPLIANCE_OFFICER',
+      'FINANCE_OPERATOR',
+      'SUPPORT',
+      'READ_ONLY_AUDITOR',
+    ].includes(requestingRole);
+
+    const effectiveFilter: AccountListFilter = { ...filter };
+    if (!isStaff) {
+      // Individual customer can strictly view only their own accounts
+      effectiveFilter.customerId = requestingUserId;
+    }
+
+    const accounts = await this.repository.list(effectiveFilter);
+    const results: CustomerAccountWithBalance[] = [];
+
+    for (const acc of accounts) {
+      const balance = await this.ledgerService.getDerivedBalance(acc.ledgerAccountId);
+      results.push({
+        ...acc,
+        balance,
+      });
+    }
+
+    return results;
+  }
+
+  /**
+   * Activate account
+   */
+  public async activateAccount(
+    accountId: string,
+    actorId: string,
+    actorRole: string,
+  ): Promise<CustomerAccountWithBalance> {
+    const account = await this.repository.findById(accountId);
+    if (!account) throw new AccountNotFoundError(accountId);
+
+    AccountLifecycleManager.validateTransition(accountId, account.status, 'ACTIVE');
+
+    const nowIso = new Date().toISOString();
+    const updated = await this.repository.update(accountId, {
+      status: 'ACTIVE',
+      activatedAt: account.activatedAt || nowIso,
+      isRestricted: false,
+      restrictionReason: null,
+      restrictedAt: null,
+      suspendedReason: null,
+      suspendedAt: null,
+    });
+
+    await this.repository.recordStatusHistory({
+      id: `sh-${crypto.randomUUID()}`,
+      accountId,
+      fromStatus: account.status,
+      toStatus: 'ACTIVE',
+      reason: 'Administrative activation / reinstatement',
+      changedBy: actorId,
+      changedAt: nowIso,
+    });
+
+    await this.repository.recordAuditEvent({
+      id: `aud-${crypto.randomUUID()}`,
+      accountId,
+      actorId,
+      action: 'ACCOUNT_ACTIVATED',
+      timestamp: nowIso,
+    });
+
+    notificationsService
+      .create({
+        userId: account.customerId,
+        category: 'ACCOUNT',
+        title: 'Account Activated',
+        message: `Your account ${account.accountNumber} (${account.currency}) has been activated.`,
+        referenceId: accountId,
+        referenceType: 'ACCOUNT',
+      })
+      .catch(() => {});
+
+    const balance = await this.ledgerService.getDerivedBalance(updated.ledgerAccountId);
+    return { ...updated, balance };
+  }
+
+  /**
+   * Apply restriction to account
+   */
+  public async restrictAccount(
+    accountId: string,
+    reason: string,
+    restrictionCode: string,
+    actorId: string,
+    actorRole: string,
+  ): Promise<CustomerAccountWithBalance> {
+    const account = await this.repository.findById(accountId);
+    if (!account) throw new AccountNotFoundError(accountId);
+
+    AccountLifecycleManager.validateTransition(accountId, account.status, 'RESTRICTED');
+
+    const nowIso = new Date().toISOString();
+    const updated = await this.repository.update(accountId, {
+      status: 'RESTRICTED',
+      isRestricted: true,
+      restrictionReason: reason,
+      restrictedAt: nowIso,
+    });
+
+    await this.repository.recordStatusHistory({
+      id: `sh-${crypto.randomUUID()}`,
+      accountId,
+      fromStatus: account.status,
+      toStatus: 'RESTRICTED',
+      reason,
+      changedBy: actorId,
+      changedAt: nowIso,
+      metadata: { restrictionCode },
+    });
+
+    await this.repository.recordAuditEvent({
+      id: `aud-${crypto.randomUUID()}`,
+      accountId,
+      actorId,
+      action: 'ACCOUNT_RESTRICTED',
+      reason,
+      metadata: { restrictionCode },
+      timestamp: nowIso,
+    });
+
+    notificationsService
+      .create({
+        userId: account.customerId,
+        category: 'ACCOUNT',
+        title: 'Account Restricted',
+        message: `Your account ${account.accountNumber} has been placed under temporary restriction. Reason: ${reason}`,
+        referenceId: accountId,
+        referenceType: 'ACCOUNT',
+      })
+      .catch(() => {});
+
+    const balance = await this.ledgerService.getDerivedBalance(updated.ledgerAccountId);
+    return { ...updated, balance };
+  }
+
+  /**
+   * Lift restriction on account
+   */
+  public async liftRestriction(
+    accountId: string,
+    reason: string,
+    actorId: string,
+    actorRole: string,
+  ): Promise<CustomerAccountWithBalance> {
+    const account = await this.repository.findById(accountId);
+    if (!account) throw new AccountNotFoundError(accountId);
+
+    AccountLifecycleManager.validateTransition(accountId, account.status, 'ACTIVE');
+
+    const nowIso = new Date().toISOString();
+    const updated = await this.repository.update(accountId, {
+      status: 'ACTIVE',
+      isRestricted: false,
+      restrictionReason: null,
+      restrictedAt: null,
+    });
+
+    await this.repository.recordStatusHistory({
+      id: `sh-${crypto.randomUUID()}`,
+      accountId,
+      fromStatus: 'RESTRICTED',
+      toStatus: 'ACTIVE',
+      reason: reason || 'Compliance restriction lifted',
+      changedBy: actorId,
+      changedAt: nowIso,
+    });
+
+    await this.repository.recordAuditEvent({
+      id: `aud-${crypto.randomUUID()}`,
+      accountId,
+      actorId,
+      action: 'ACCOUNT_RESTRICTION_LIFTED',
+      reason,
+      timestamp: nowIso,
+    });
+
+    notificationsService
+      .create({
+        userId: account.customerId,
+        category: 'ACCOUNT',
+        title: 'Account Restriction Lifted',
+        message: `Restriction on your account ${account.accountNumber} has been lifted.`,
+        referenceId: accountId,
+        referenceType: 'ACCOUNT',
+      })
+      .catch(() => {});
+
+    const balance = await this.ledgerService.getDerivedBalance(updated.ledgerAccountId);
+    return { ...updated, balance };
+  }
+
+  /**
+   * Suspend account
+   */
+  public async suspendAccount(
+    accountId: string,
+    reason: string,
+    actorId: string,
+    actorRole: string,
+  ): Promise<CustomerAccountWithBalance> {
+    const account = await this.repository.findById(accountId);
+    if (!account) throw new AccountNotFoundError(accountId);
+
+    AccountLifecycleManager.validateTransition(accountId, account.status, 'SUSPENDED');
+
+    const nowIso = new Date().toISOString();
+    const updated = await this.repository.update(accountId, {
+      status: 'SUSPENDED',
+      suspendedReason: reason,
+      suspendedAt: nowIso,
+    });
+
+    await this.repository.recordStatusHistory({
+      id: `sh-${crypto.randomUUID()}`,
+      accountId,
+      fromStatus: account.status,
+      toStatus: 'SUSPENDED',
+      reason,
+      changedBy: actorId,
+      changedAt: nowIso,
+    });
+
+    await this.repository.recordAuditEvent({
+      id: `aud-${crypto.randomUUID()}`,
+      accountId,
+      actorId,
+      action: 'ACCOUNT_SUSPENDED',
+      reason,
+      timestamp: nowIso,
+    });
+
+    notificationsService
+      .create({
+        userId: account.customerId,
+        category: 'ACCOUNT',
+        title: 'Account Suspended',
+        message: `Your account ${account.accountNumber} has been suspended. Reason: ${reason}`,
+        referenceId: accountId,
+        referenceType: 'ACCOUNT',
+      })
+      .catch(() => {});
+
+    const balance = await this.ledgerService.getDerivedBalance(updated.ledgerAccountId);
+    return { ...updated, balance };
+  }
+
+  /**
+   * Re-instate (unsuspend) account
+   */
+  public async unsuspendAccount(
+    accountId: string,
+    reason: string,
+    actorId: string,
+    actorRole: string,
+  ): Promise<CustomerAccountWithBalance> {
+    const account = await this.repository.findById(accountId);
+    if (!account) throw new AccountNotFoundError(accountId);
+
+    AccountLifecycleManager.validateTransition(accountId, account.status, 'ACTIVE');
+
+    const nowIso = new Date().toISOString();
+    const updated = await this.repository.update(accountId, {
+      status: 'ACTIVE',
+      suspendedReason: null,
+      suspendedAt: null,
+    });
+
+    await this.repository.recordStatusHistory({
+      id: `sh-${crypto.randomUUID()}`,
+      accountId,
+      fromStatus: 'SUSPENDED',
+      toStatus: 'ACTIVE',
+      reason: reason || 'Administrative suspension reinstated',
+      changedBy: actorId,
+      changedAt: nowIso,
+    });
+
+    await this.repository.recordAuditEvent({
+      id: `aud-${crypto.randomUUID()}`,
+      accountId,
+      actorId,
+      action: 'ACCOUNT_REINSTATED',
+      reason,
+      timestamp: nowIso,
+    });
+
+    notificationsService
+      .create({
+        userId: account.customerId,
+        category: 'ACCOUNT',
+        title: 'Account Unsuspended',
+        message: `Your account ${account.accountNumber} has been unsuspended and is now active.`,
+        referenceId: accountId,
+        referenceType: 'ACCOUNT',
+      })
+      .catch(() => {});
+
+    const balance = await this.ledgerService.getDerivedBalance(updated.ledgerAccountId);
+    return { ...updated, balance };
+  }
+
+  /**
+   * Close account permanently (Terminal state)
+   */
+  public async closeAccount(
+    accountId: string,
+    reason: string,
+    actorId: string,
+    actorRole: string,
+  ): Promise<CustomerAccountWithBalance> {
+    const account = await this.repository.findById(accountId);
+    if (!account) throw new AccountNotFoundError(accountId);
+
+    // Ownership or staff verification
+    this.verifyAccess(account, actorId, actorRole);
+
+    AccountLifecycleManager.validateTransition(accountId, account.status, 'CLOSED');
+
+    const nowIso = new Date().toISOString();
+    const updated = await this.repository.update(accountId, {
+      status: 'CLOSED',
+      closedReason: reason,
+      closedAt: nowIso,
+    });
+
+    // Deactivate linked ledger liability account so it rejects future active postings
+    try {
+      ledgerStore.updateAccount(account.ledgerAccountId, { isActive: false });
+    } catch {
+      // In-memory safe ignore if already closed
+    }
+
+    await this.repository.recordStatusHistory({
+      id: `sh-${crypto.randomUUID()}`,
+      accountId,
+      fromStatus: account.status,
+      toStatus: 'CLOSED',
+      reason,
+      changedBy: actorId,
+      changedAt: nowIso,
+    });
+
+    await this.repository.recordAuditEvent({
+      id: `aud-${crypto.randomUUID()}`,
+      accountId,
+      actorId,
+      action: 'ACCOUNT_CLOSED',
+      reason,
+      timestamp: nowIso,
+    });
+
+    notificationsService
+      .create({
+        userId: account.customerId,
+        category: 'ACCOUNT',
+        title: 'Account Closed',
+        message: `Your account ${account.accountNumber} has been closed. Reason: ${reason}`,
+        referenceId: accountId,
+        referenceType: 'ACCOUNT',
+      })
+      .catch(() => {});
+
+    const balance = await this.ledgerService.getDerivedBalance(updated.ledgerAccountId);
+    return { ...updated, balance };
+  }
+
+  /**
+   * Get account status transition history and audit events
+   */
+  public async getAccountHistory(
+    accountId: string,
+    requestingUserId: string,
+    requestingRole: string,
+  ): Promise<{ statusHistory: AccountStatusHistoryRecord[]; auditEvents: AccountAuditEvent[] }> {
+    const account = await this.repository.findById(accountId);
+    if (!account) throw new AccountNotFoundError(accountId);
+
+    this.verifyAccess(account, requestingUserId, requestingRole);
+
+    const [statusHistory, auditEvents] = await Promise.all([
+      this.repository.getStatusHistory(accountId),
+      this.repository.getAuditEvents(accountId),
+    ]);
+
+    return {
+      statusHistory,
+      auditEvents,
+    };
+  }
+}
+
+export const accountsService: AccountsService = new AccountsService();
