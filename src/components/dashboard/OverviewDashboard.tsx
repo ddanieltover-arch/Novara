@@ -1,127 +1,190 @@
 /**
  * Novara Financial — Customer Overview Dashboard
- * Stage 2, Prompt 09
+ * Light editorial layout aligned with the public website.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Wallet,
-  ArrowRightLeft,
-  Receipt,
-  Users,
-  ShieldCheck,
   Plus,
   Clock,
   CheckCircle2,
-  AlertTriangle,
   XCircle,
   RotateCcw,
-  ExternalLink,
   ChevronRight,
-  Sparkles,
+  AlertCircle,
+  RefreshCw,
+  ShieldAlert,
+  Lock,
 } from 'lucide-react';
 import { CustomerAccountWithBalance, TransferRecord } from '@novara/shared';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
+import { subscribeSyncEvents } from '../../utils/liveSync.ts';
 import { PortfolioSummaryCard } from './PortfolioSummaryCard.tsx';
 import { AccountCard } from './AccountCard.tsx';
 import { ActivityChart } from './ActivityChart.tsx';
 import { CurrencyDisplay } from '../common/CurrencyDisplay.tsx';
+import { AccountDetailsModal } from '../accounts/AccountDetailsModal.tsx';
+import { TransactionDetailsModal } from '../transactions/TransactionDetailsModal.tsx';
 import { NavigationDestination } from '../layout/Sidebar.tsx';
 
 interface OverviewDashboardProps {
   onNavigate: (dest: NavigationDestination) => void;
   onSelectAccount: (account: CustomerAccountWithBalance) => void;
   onOpenNewAccountModal: () => void;
+  onInitiateTransfer?: (account: CustomerAccountWithBalance) => void;
 }
+
+type ActivityFilter = 'ALL' | 'INCOMING' | 'OUTGOING';
 
 export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   onNavigate,
-  onSelectAccount,
   onOpenNewAccountModal,
+  onInitiateTransfer,
 }) => {
   const { user, apiClient } = useCustomerAuth();
-  const [accounts, setAccounts] = useState<CustomerAccountWithBalance[]>([]);
-  const [recentTransfers, setRecentTransfers] = useState<TransferRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { t, locale } = useTranslation();
 
-  // Load customer accounts and recent transfers from backend
-  const loadDashboardData = async () => {
+  const [accounts, setAccounts] = useState<CustomerAccountWithBalance[]>([]);
+  const [transfers, setTransfers] = useState<TransferRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const [hideBalances, setHideBalances] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>('ALL');
+
+  // Interactive detail modals directly from the dashboard
+  const [selectedAccount, setSelectedAccount] = useState<CustomerAccountWithBalance | null>(null);
+  const [selectedTransaction, setSelectedTransaction] = useState<TransferRecord | null>(null);
+
+  const loadDashboardData = useCallback(async () => {
     setIsLoading(true);
+    setFetchError(null);
     try {
       const [accRes, trfRes] = await Promise.allSettled([
         apiClient.getAccounts(),
-        apiClient.listTransfers({ limit: 5 }),
+        apiClient.listTransfers({ limit: 20 }),
       ]);
 
+      let failedCount = 0;
       if (accRes.status === 'fulfilled' && accRes.value.data) {
         setAccounts(accRes.value.data);
+      } else {
+        failedCount += 1;
       }
+
       if (trfRes.status === 'fulfilled' && trfRes.value.data) {
-        setRecentTransfers(trfRes.value.data);
+        setTransfers(trfRes.value.data);
+      } else {
+        failedCount += 1;
       }
-    } catch (err) {
-      console.warn('Dashboard fetch error:', err);
+
+      if (failedCount === 2) {
+        setFetchError('Unable to load your accounts and activity right now.');
+      }
+    } catch {
+      setFetchError('Unable to load your accounts and activity right now.');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [apiClient]);
 
   useEffect(() => {
     loadDashboardData();
-  }, [user]);
+    const onFocus = () => loadDashboardData();
+    window.addEventListener('focus', onFocus);
+    const unsubscribe = subscribeSyncEvents((evt) => {
+      if (
+        !evt.targetCustomerId ||
+        !user?.id ||
+        evt.targetCustomerId === user.id
+      ) {
+        loadDashboardData();
+      }
+    });
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      unsubscribe();
+    };
+  }, [loadDashboardData, user?.id]);
 
-  // Greeting & Date
+  const alertAccounts = useMemo(
+    () =>
+      accounts.filter(
+        (a) =>
+          a.status === 'RESTRICTED' ||
+          a.status === 'SUSPENDED' ||
+          a.status === 'CLOSED',
+      ),
+    [accounts],
+  );
+
   const getGreeting = () => {
     const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
+    if (hour < 12) return t.overview.goodMorning;
+    if (hour < 18) return t.overview.goodAfternoon;
+    return t.overview.goodEvening;
   };
 
-  const formattedDate = new Intl.DateTimeFormat('en-US', {
+  const formattedDate = new Intl.DateTimeFormat(locale, {
     weekday: 'long',
     month: 'short',
     day: 'numeric',
     year: 'numeric',
   }).format(new Date());
 
-  const displayName = user?.email ? user.email.split('@')[0] : 'Customer';
+  const displayName = user?.email ? user.email.split('@')[0].replace(/[._]/g, ' ') : 'Member';
 
-  const getTransferStatusBadge = (status: string) => {
+  const filteredTransfers = useMemo(() => {
+    const base =
+      activityFilter === 'ALL'
+        ? transfers
+        : activityFilter === 'OUTGOING'
+          ? transfers.filter((tr) => tr.sourceCustomerId === user?.id)
+          : transfers.filter((tr) => tr.sourceCustomerId !== user?.id);
+    return base.slice(0, 6);
+  }, [transfers, activityFilter, user?.id]);
+
+  const availableCurrencies = useMemo(
+    () => Array.from(new Set(accounts.map((a) => a.currency).filter(Boolean))),
+    [accounts],
+  );
+
+  const renderTransferStatus = (status: string) => {
     switch (status) {
       case 'COMPLETED':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-            Settled
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800 whitespace-nowrap">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+            {t.common.settled}
           </span>
         );
       case 'PROCESSING':
       case 'INITIATED':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
-            <Clock className="w-3 h-3 text-blue-600 animate-spin" />
-            Processing
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-800 whitespace-nowrap">
+            <Clock className="w-3.5 h-3.5 text-blue-600" />
+            {t.common.processing}
           </span>
         );
       case 'REJECTED':
       case 'FAILED':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-800 border border-red-200">
-            <XCircle className="w-3 h-3 text-red-600" />
-            Failed
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-800 whitespace-nowrap">
+            <XCircle className="w-3.5 h-3.5 text-rose-600" />
+            {t.common.failed}
           </span>
         );
       case 'REVERSED':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200">
-            <RotateCcw className="w-3 h-3 text-purple-600" />
-            Reversed
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-purple-800 whitespace-nowrap">
+            <RotateCcw className="w-3.5 h-3.5 text-purple-600" />
+            {t.common.reversed}
           </span>
         );
       default:
         return (
-          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+          <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
             {status}
           </span>
         );
@@ -129,128 +192,145 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8">
-      {/* Welcome Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white rounded-2xl p-6 border border-slate-200/90 shadow-xs">
+    <div className="space-y-6">
+      {/* Compact Editorial Greeting Row (no duplicate banner or redundant CTA) */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
+          <p className="text-xs text-slate-500">
             <span>{formattedDate}</span>
-            <span>•</span>
-            <span className="text-emerald-700 font-bold flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Verified Session
-            </span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight capitalize flex items-center gap-2">
-            <span>{getGreeting()}, {displayName}</span>
-            <Sparkles className="w-5 h-5 text-amber-500 fill-amber-400" />
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Welcome to your simulated Novara Financial international customer dashboard.
+            <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
+            <span>{t.overview.verifiedSession}</span>
           </p>
+          <h2 className="font-display text-2xl sm:text-3xl font-medium text-slate-950 tracking-tight capitalize mt-0.5">
+            {getGreeting()}, {displayName}
+          </h2>
         </div>
 
-        {/* Quick action buttons */}
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={() => onNavigate('transfers')}
-            className="px-4 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
-          >
-            <ArrowRightLeft className="w-4 h-4 text-emerald-300" />
-            <span>Transfer Funds</span>
-          </button>
-          <button
-            onClick={onOpenNewAccountModal}
-            className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4 text-slate-600" />
-            <span>Open Account</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onOpenNewAccountModal}
+          className="self-start sm:self-auto px-4 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 hover:border-slate-400 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5 text-slate-600" />
+          <span>{t.overview.openAccount}</span>
+        </button>
       </div>
 
-      {/* Portfolio Summary Card (USD, BRL, XAF segregated) */}
-      <PortfolioSummaryCard accounts={accounts} isLoading={isLoading} />
-
-      {/* Quick Actions Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-        {[
-          {
-            title: 'Internal Transfer',
-            desc: 'Atomic same-currency transfer',
-            icon: ArrowRightLeft,
-            color: 'text-emerald-700 bg-emerald-50 border-emerald-100',
-            action: () => onNavigate('transfers'),
-          },
-          {
-            title: 'Customer Accounts',
-            desc: 'View derived balances',
-            icon: Wallet,
-            color: 'text-blue-700 bg-blue-50 border-blue-100',
-            action: () => onNavigate('accounts'),
-          },
-          {
-            title: 'Journal Postings',
-            desc: 'Inspect double-entry logs',
-            icon: Receipt,
-            color: 'text-purple-700 bg-purple-50 border-purple-100',
-            action: () => onNavigate('transactions'),
-          },
-          {
-            title: 'Beneficiaries',
-            desc: 'Manage internal recipients',
-            icon: Users,
-            color: 'text-amber-700 bg-amber-50 border-amber-100',
-            action: () => onNavigate('beneficiaries'),
-          },
-        ].map((qa, i) => {
-          const Icon = qa.icon;
-          return (
-            <button
-              key={i}
-              onClick={qa.action}
-              className="p-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:border-emerald-700/40 hover:shadow-md transition-all text-left flex flex-col justify-between group cursor-pointer"
-            >
-              <div className={`w-9 h-9 rounded-xl flex items-center justify-center mb-3 border ${qa.color} group-hover:scale-105 transition-transform`}>
-                <Icon className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-900 block group-hover:text-emerald-800 transition-colors">
-                  {qa.title}
-                </span>
-                <span className="text-[11px] text-slate-400 mt-0.5 block leading-tight">
-                  {qa.desc}
-                </span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Accounts Section */}
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 tracking-tight">Your Accounts</h2>
-            <p className="text-xs text-slate-400">Multi-currency digital wallet holdings</p>
+      {/* Error / Retry Banner */}
+      {fetchError && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-4 text-sm text-rose-800">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+            <span>{fetchError}</span>
           </div>
           <button
-            onClick={() => onNavigate('accounts')}
-            className="text-xs font-bold text-emerald-800 hover:text-emerald-950 flex items-center gap-1 cursor-pointer"
+            type="button"
+            onClick={loadDashboardData}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-900 hover:underline whitespace-nowrap cursor-pointer"
           >
-            <span>View All Accounts ({accounts.length})</span>
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>{t.common.retry}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Account Status Banners (reflects Admin restriction / suspension / closure immediately) */}
+      {alertAccounts.length > 0 && (
+        <div className="space-y-2.5">
+          {alertAccounts.map((acc) => {
+            const isSuspended = acc.status === 'SUSPENDED';
+            const isClosed = acc.status === 'CLOSED';
+            const reason = isSuspended
+              ? acc.suspendedReason
+              : isClosed
+                ? acc.closedReason
+                : acc.restrictionReason;
+            return (
+              <div
+                key={acc.id}
+                className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+                  isSuspended
+                    ? 'bg-rose-50 border-rose-200 text-rose-900'
+                    : isClosed
+                      ? 'bg-slate-100 border-slate-300 text-slate-800'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {isSuspended ? (
+                    <Lock className="w-4 h-4 shrink-0 text-rose-700 mt-0.5" />
+                  ) : (
+                    <ShieldAlert
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        isClosed ? 'text-slate-600' : 'text-amber-700'
+                      }`}
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-semibold">
+                      {acc.currency} account ({acc.accountNumber}) is {acc.status.toLowerCase()}
+                    </p>
+                    {reason && (
+                      <p className="mt-0.5 opacity-90">{reason}</p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(isClosed ? 'accounts' : 'support')}
+                  className="font-semibold underline underline-offset-2 whitespace-nowrap self-start sm:self-center cursor-pointer"
+                >
+                  {isClosed ? 'View details' : 'Contact support'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Light Editorial Multi-Currency Portfolio Summary */}
+      <PortfolioSummaryCard
+        accounts={accounts}
+        isLoading={isLoading}
+        hideBalances={hideBalances}
+        onToggleHideBalances={() => setHideBalances((v) => !v)}
+      />
+
+      {/* Accounts Grid */}
+      <section>
+        <div className="flex items-baseline justify-between gap-4 mb-3.5">
+          <h3 className="text-sm font-semibold text-slate-950 tracking-tight">
+            {t.overview.yourAccounts}
+          </h3>
+          <button
+            type="button"
+            onClick={() => onNavigate('accounts')}
+            className="text-xs font-semibold text-emerald-900 hover:text-emerald-950 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+          >
+            <span>{t.overview.viewAllAccounts} ({accounts.length})</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {accounts.length === 0 && !isLoading ? (
-          <div className="bg-white rounded-2xl p-8 border border-slate-200 text-center">
-            <p className="text-xs text-slate-500">No accounts provisioned yet.</p>
+        {isLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 animate-pulse">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-44 rounded-2xl bg-white border border-slate-200/80 p-5 space-y-4">
+                <div className="h-4 w-28 bg-slate-100 rounded" />
+                <div className="h-8 w-36 bg-slate-100 rounded" />
+                <div className="h-3 w-24 bg-slate-100 rounded mt-auto" />
+              </div>
+            ))}
+          </div>
+        ) : accounts.length === 0 ? (
+          <div className="bg-white rounded-2xl p-8 border border-slate-200/90 text-center">
+            <p className="text-sm text-slate-500">{t.overview.noActiveAccounts}</p>
             <button
+              type="button"
               onClick={onOpenNewAccountModal}
-              className="mt-3 px-4 py-2 bg-emerald-800 text-white rounded-xl text-xs font-bold"
+              className="mt-4 px-4 py-2 bg-emerald-900 hover:bg-emerald-950 text-white rounded-lg text-xs font-semibold cursor-pointer"
             >
-              Provision Currency Account
+              {t.overview.openCurrencyAccount}
             </button>
           </div>
         ) : (
@@ -259,117 +339,199 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               <AccountCard
                 key={account.id}
                 account={account}
-                onSelect={onSelectAccount}
-                onTransfer={() => onNavigate('transfers')}
+                hideBalance={hideBalances}
+                onSelect={(acc) => setSelectedAccount(acc)}
+                onTransfer={(acc) =>
+                  onInitiateTransfer ? onInitiateTransfer(acc) : onNavigate('transfers')
+                }
               />
             ))}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Bottom Grid: Activity Visualization & Recent Transactions */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: Recent Activity */}
-        <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-slate-200/90 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Recent Financial Movements</h3>
-                <p className="text-[11px] text-slate-400">Authenticated customer internal transfers</p>
+      {/* Bottom Asymmetric Split: Recent Activity Table + Activity Chart & Security */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Recent Activity Table */}
+        <section className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-950">{t.overview.recentMovements}</h3>
+              <p className="text-xs text-slate-500 mt-0.5">{t.overview.recentMovementsSubtitle}</p>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {/* Interactive segmented filter */}
+              <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg">
+                {(
+                  [
+                    { id: 'ALL', label: t.common.all },
+                    { id: 'INCOMING', label: 'In' },
+                    { id: 'OUTGOING', label: 'Out' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActivityFilter(tab.id)}
+                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      activityFilter === tab.id
+                        ? 'bg-white text-slate-950 shadow-2xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
+
               <button
+                type="button"
                 onClick={() => onNavigate('transactions')}
-                className="text-xs font-bold text-emerald-800 hover:text-emerald-950 flex items-center gap-1 cursor-pointer"
+                className="text-xs font-semibold text-emerald-900 hover:text-emerald-950 inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer"
               >
-                <span>Full Ledger</span>
+                <span>{t.overview.fullLedger}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
+          </div>
 
-            {recentTransfers.length === 0 ? (
-              <div className="py-12 text-center text-slate-400 text-xs">
-                No recent transfer records found. Initiate a transfer to see activity.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-100 text-slate-400 font-semibold uppercase text-[10px] tracking-wider">
-                      <th className="pb-3">Reference / Memo</th>
-                      <th className="pb-3">Date</th>
-                      <th className="pb-3">Amount</th>
-                      <th className="pb-3 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {recentTransfers.map((t) => {
-                      const isSender = t.sourceCustomerId === user?.id;
-                      const dateStr = new Date(t.createdAt).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                      });
+          {isLoading ? (
+            <div className="p-6 space-y-3 animate-pulse">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-10 bg-slate-100 rounded-lg" />
+              ))}
+            </div>
+          ) : filteredTransfers.length === 0 ? (
+            <div className="py-12 px-6 text-center text-sm text-slate-500">
+              {t.overview.noRecentTransfers}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 text-xs font-medium text-slate-500">
+                    <th className="px-6 py-3">{t.overview.referenceMemo}</th>
+                    <th className="px-4 py-3">{t.common.date}</th>
+                    <th className="px-4 py-3 text-right">{t.common.amount}</th>
+                    <th className="px-6 py-3 text-right">{t.common.status}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {filteredTransfers.map((tr) => {
+                    const isSender = tr.sourceCustomerId === user?.id;
+                    const dateStr = new Date(tr.createdAt).toLocaleDateString(locale, {
+                      month: 'short',
+                      day: 'numeric',
+                    });
 
-                      return (
-                        <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3 pr-2">
-                            <span className="font-bold text-slate-900 block truncate max-w-xs">
-                              {t.description || 'Internal Customer Transfer'}
-                            </span>
-                            <span className="font-mono text-[10px] text-slate-400">{t.reference}</span>
-                          </td>
-                          <td className="py-3 text-slate-500 whitespace-nowrap">{dateStr}</td>
-                          <td className="py-3 whitespace-nowrap">
+                    return (
+                      <tr
+                        key={tr.id}
+                        onClick={() => setSelectedTransaction(tr)}
+                        className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                      >
+                        <td className="px-6 py-3.5">
+                          <span className="font-medium text-slate-950 block truncate max-w-[240px]">
+                            {tr.description || t.nav.transfers}
+                          </span>
+                          <span className="font-mono text-xs text-slate-400 tabular-nums">
+                            {tr.reference}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                          {dateStr}
+                        </td>
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap tabular-nums">
+                          {hideBalances ? (
+                            <span className="font-mono text-xs text-slate-400">•••••</span>
+                          ) : (
                             <CurrencyDisplay
-                              amount={t.amount}
-                              currency={t.currency}
+                              amount={tr.amount}
+                              currency={tr.currency}
                               size="sm"
                               prefixSign={isSender ? '-' : '+'}
-                              className={isSender ? 'text-slate-900 font-bold' : 'text-emerald-700 font-bold'}
+                              className={isSender ? 'text-slate-900 font-semibold' : 'text-emerald-800 font-semibold'}
                             />
-                          </td>
-                          <td className="py-3 text-right whitespace-nowrap">
-                            {getTransferStatusBadge(t.status)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                          )}
+                        </td>
+                        <td className="px-6 py-3.5 text-right whitespace-nowrap">
+                          {renderTransferStatus(tr.status)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="px-6 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 bg-slate-50/40">
+            <span>{t.overview.ledgerBacked}</span>
+            <button
+              type="button"
+              onClick={() => onNavigate('transfers')}
+              className="font-semibold text-emerald-900 hover:underline cursor-pointer"
+            >
+              {t.overview.newTransferLink}
+            </button>
           </div>
+        </section>
 
-          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
-            <span>Backed by double-entry posted journal lines</span>
-            <span className="text-emerald-700 font-semibold cursor-pointer" onClick={() => onNavigate('transfers')}>
-              + New Transfer
-            </span>
-          </div>
-        </div>
+        {/* Right Rail: Activity Chart + Real MFA Security Card */}
+        <div className="lg:col-span-4 space-y-6">
+          <ActivityChart
+            transfers={transfers}
+            primaryCurrency={accounts[0]?.currency || 'USD'}
+            availableCurrencies={availableCurrencies}
+            isLoading={isLoading}
+          />
 
-        {/* Right Col: Activity Visualizer */}
-        <div className="flex flex-col gap-4">
-          <ActivityChart transfers={recentTransfers} primaryCurrency={accounts[0]?.currency || 'USD'} />
-
-          {/* Customer Security Summary Box */}
-          <div className="bg-emerald-950 rounded-2xl p-5 text-white border border-emerald-800 shadow-sm">
-            <div className="flex items-center gap-2 mb-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span className="text-xs font-bold text-emerald-300 uppercase tracking-wider">
-                Security Posture
+          <section className="bg-white rounded-2xl p-6 border border-slate-200/90 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-950">{t.overview.securityPosture}</h3>
+              <span
+                className={`text-xs font-semibold ${
+                  user?.mfaEnabled ? 'text-emerald-800' : 'text-amber-800'
+                }`}
+              >
+                {user?.mfaEnabled ? 'MFA On' : 'MFA Off'}
               </span>
             </div>
-            <p className="text-xs text-emerald-100/80 leading-relaxed mb-3">
-              Your customer account is protected by hardware-bound simulated token rotation and strict RBAC isolation.
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {user?.mfaEnabled
+                ? 'Two-factor authentication is active on your profile alongside rotating session tokens.'
+                : t.overview.securityDesc}
             </p>
-            <div className="flex items-center justify-between text-[11px] text-emerald-300/80 pt-2 border-t border-emerald-800/80">
-              <span>MFA Protection:</span>
-              <span className="font-bold text-emerald-400">Available in Settings</span>
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+              <span className="text-slate-500">{t.overview.mfaProtection}</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="font-semibold text-emerald-900 hover:text-emerald-950 hover:underline cursor-pointer"
+              >
+                {t.overview.availableInSettings}
+              </button>
             </div>
-          </div>
+          </section>
         </div>
       </div>
+
+      {/* Inline Detail Modals */}
+      <AccountDetailsModal
+        account={selectedAccount}
+        onClose={() => setSelectedAccount(null)}
+        onInitiateTransfer={(acc) => {
+          setSelectedAccount(null);
+          if (onInitiateTransfer) onInitiateTransfer(acc);
+          else onNavigate('transfers');
+        }}
+      />
+
+      <TransactionDetailsModal
+        transaction={selectedTransaction}
+        onClose={() => setSelectedTransaction(null)}
+      />
     </div>
   );
 };
-

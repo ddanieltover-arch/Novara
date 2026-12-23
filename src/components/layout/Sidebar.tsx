@@ -1,6 +1,5 @@
 /**
- * Novara Financial — Customer Platform Navigation Sidebar
- * Stage 2, Prompt 09
+ * Novara Financial — Editorial Customer Platform Sidebar
  */
 
 import React from 'react';
@@ -21,7 +20,8 @@ import {
   Shield,
   ExternalLink,
 } from 'lucide-react';
-import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { useCustomerAuth, PRESET_PERSONAS } from '../../context/CustomerAuthContext.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
 
 export type NavigationDestination =
   | 'overview'
@@ -49,66 +49,58 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNavigate,
   collapsed,
   onToggleCollapse,
-  unreadNotificationsCount = 2,
+  unreadNotificationsCount = 0,
   onOpenDevExplorer,
 }) => {
   const { user, logout, switchPersona } = useCustomerAuth();
+  const { t } = useTranslation();
 
   const navItems = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'accounts', label: 'Accounts', icon: Wallet },
-    { id: 'transfers', label: 'Transfers', icon: ArrowRightLeft },
-    { id: 'transactions', label: 'Transactions', icon: Receipt },
-    { id: 'cards', label: 'Cards', icon: CreditCard, badge: 'Coming Soon' },
-    { id: 'beneficiaries', label: 'Beneficiaries', icon: Users },
-    { id: 'statements', label: 'Statements', icon: FileText },
+    { id: 'overview', label: t.nav.overview, icon: LayoutDashboard },
+    { id: 'accounts', label: t.nav.accounts, icon: Wallet },
+    { id: 'transfers', label: t.nav.transfers, icon: ArrowRightLeft },
+    { id: 'transactions', label: t.nav.transactions, icon: Receipt },
+    { id: 'cards', label: t.nav.cards, icon: CreditCard, meta: t.common.comingSoon },
+    { id: 'beneficiaries', label: t.nav.beneficiaries, icon: Users },
+    { id: 'statements', label: t.nav.statements, icon: FileText },
     {
       id: 'notifications',
-      label: 'Notifications',
+      label: t.nav.notifications,
       icon: Bell,
-      badge: unreadNotificationsCount > 0 ? unreadNotificationsCount.toString() : undefined,
-      isCount: true,
+      count: unreadNotificationsCount > 0 ? unreadNotificationsCount : undefined,
     },
-    { id: 'support', label: 'Support', icon: HelpCircle },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'support', label: t.nav.support, icon: HelpCircle },
+    { id: 'settings', label: t.nav.settings, icon: Settings },
   ] as const;
 
-  const displayName = user?.email ? user.email.split('@')[0] : 'Customer';
-  const roleLabel = user?.role || 'INDIVIDUAL';
+  const displayName = user?.email ? user.email.split('@')[0].replace(/[._]/g, ' ') : 'Member';
+  const currentPersonaKey =
+    user?.email === PRESET_PERSONAS.cust2.email
+      ? 'cust2'
+      : user?.email === PRESET_PERSONAS.sophia.email
+        ? 'sophia'
+        : 'cust1';
 
   return (
     <aside
-      className={`relative flex flex-col bg-slate-900 border-r border-slate-800 transition-all duration-300 select-none z-30 ${
-        collapsed ? 'w-20' : 'w-64'
+      className={`relative flex flex-col bg-white border-r border-slate-200/90 transition-all duration-200 select-none z-30 ${
+        collapsed ? 'w-[72px]' : 'w-60'
       }`}
     >
-      {/* Brand Header */}
-      <div className="h-18 flex items-center px-4 border-b border-slate-800/80 bg-slate-950/40">
-        <div className="flex items-center gap-3 overflow-hidden cursor-pointer" onClick={() => onNavigate('overview')}>
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-900 flex items-center justify-center shrink-0 shadow-md shadow-emerald-950 border border-emerald-400/30">
-            <span className="text-white font-extrabold text-xl tracking-wider">N</span>
-          </div>
-          {!collapsed && (
-            <div className="flex flex-col truncate">
-              <span className="font-extrabold text-base tracking-tight text-white flex items-center gap-1.5">
-                NOVARA
-                <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded-sm bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                  PLATFORM
-                </span>
-              </span>
-              <span className="text-[10px] text-slate-400 font-medium tracking-wide truncate">
-                Your World. Your Money.
-              </span>
-            </div>
-          )}
-        </div>
+      {/* Brand Wordmark */}
+      <div className="h-16 flex items-center px-5 border-b border-slate-200/80">
+        <button
+          type="button"
+          onClick={() => onNavigate('overview')}
+          className="font-display text-2xl font-medium tracking-tight text-slate-950 hover:text-emerald-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          title="Novara"
+        >
+          {collapsed ? 'N' : 'Novara'}
+        </button>
       </div>
 
       {/* Navigation Links */}
-      <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-        <div className="text-[10px] font-bold text-slate-400 tracking-wider uppercase px-3 py-1 mb-1">
-          {!collapsed ? 'Menu' : '•••'}
-        </div>
+      <nav className="flex-1 py-4 px-3 space-y-0.5 overflow-y-auto">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = currentDestination === item.id;
@@ -116,107 +108,107 @@ export const Sidebar: React.FC<SidebarProps> = ({
           return (
             <button
               key={item.id}
+              type="button"
               onClick={() => onNavigate(item.id as NavigationDestination)}
               title={collapsed ? item.label : undefined}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium text-sm transition-all relative group cursor-pointer ${
+              className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer ${
                 isActive
-                  ? 'bg-emerald-800 text-white shadow-xs font-semibold'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                  ? 'bg-emerald-50 text-emerald-950 font-semibold'
+                  : 'text-slate-600 hover:text-slate-950 hover:bg-slate-50 font-medium'
               }`}
             >
               <Icon
-                className={`w-5 h-5 shrink-0 transition-colors ${
-                  isActive ? 'text-emerald-300' : 'text-slate-400 group-hover:text-slate-200'
+                className={`w-4 h-4 shrink-0 ${
+                  isActive ? 'text-emerald-800' : 'text-slate-400'
                 }`}
+                strokeWidth={isActive ? 2.1 : 1.8}
               />
               {!collapsed && (
                 <span className="truncate flex-1 text-left">{item.label}</span>
               )}
-              {!collapsed && (item as any).badge && (
-                <span
-                  className={`text-[10px] px-2 py-0.5 rounded-full font-bold tracking-tight ${
-                    (item as any).isCount
-                      ? 'bg-emerald-500 text-slate-950 font-extrabold'
-                      : 'bg-slate-800 text-slate-400 border border-slate-700'
-                  }`}
-                >
-                  {(item as any).badge}
+              {!collapsed && (item as any).count !== undefined && (
+                <span className="text-xs font-mono font-semibold text-emerald-900 tabular-nums">
+                  {(item as any).count}
                 </span>
               )}
-              {collapsed && (item as any).isCount && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400" />
+              {!collapsed && (item as any).meta && (
+                <span className="text-[11px] text-slate-400 font-normal">
+                  {(item as any).meta}
+                </span>
               )}
             </button>
           );
         })}
 
-        {/* Developer Console Link */}
+        {/* Architecture / Developer Tools (single home — no duplicate in TopNav) */}
         {onOpenDevExplorer && (
-          <div className="pt-4 mt-4 border-t border-slate-800/80">
+          <div className="pt-4 mt-4 border-t border-slate-100">
             <button
+              type="button"
               onClick={onOpenDevExplorer}
-              title={collapsed ? 'Stage 1 Architecture Explorer' : undefined}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium text-amber-400/90 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 transition-all cursor-pointer"
+              title={collapsed ? t.nav.devToolsFull : undefined}
+              className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-50 transition-colors cursor-pointer"
             >
-              <Shield className="w-4 h-4 shrink-0 text-amber-400" />
+              <Shield className="w-4 h-4 shrink-0 text-slate-400" strokeWidth={1.8} />
               {!collapsed && (
-                <span className="truncate flex-1 text-left font-semibold">Dev & Ledger Tools</span>
+                <span className="truncate flex-1 text-left">{t.nav.devToolsFull}</span>
               )}
-              {!collapsed && <ExternalLink className="w-3.5 h-3.5 opacity-70 shrink-0" />}
+              {!collapsed && <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />}
             </button>
           </div>
         )}
       </nav>
 
-      {/* Collapse Toggle Button */}
+      {/* Collapse Toggle */}
       <button
+        type="button"
         onClick={onToggleCollapse}
-        className="hidden md:flex absolute -right-3 top-20 w-6 h-6 rounded-full bg-slate-800 border border-slate-700 text-slate-300 items-center justify-center hover:bg-emerald-700 hover:text-white transition-colors shadow-md cursor-pointer z-40"
-        title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        className="hidden md:flex absolute -right-3 top-20 w-6 h-6 rounded-full bg-white border border-slate-200 text-slate-500 items-center justify-center hover:text-slate-900 hover:border-slate-300 transition-colors cursor-pointer z-40"
+        title={collapsed ? t.nav.expandSidebar : t.nav.collapseSidebar}
+        aria-label={collapsed ? t.nav.expandSidebar : t.nav.collapseSidebar}
       >
         {collapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
       </button>
 
-      {/* Authenticated User Snippet & Persona Switcher */}
-      <div className="p-3 border-t border-slate-800/80 bg-slate-950/60">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-emerald-700 to-teal-500 flex items-center justify-center font-bold text-white text-xs shrink-0 shadow-inner">
+      {/* Member Snippet & Persona Switcher */}
+      <div className="p-3.5 border-t border-slate-200/80 bg-slate-50/60 space-y-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-full bg-emerald-900 flex items-center justify-center font-semibold text-white text-xs shrink-0">
             {displayName.slice(0, 2).toUpperCase()}
           </div>
           {!collapsed && (
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-slate-200 truncate capitalize">{displayName}</p>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                <span className="text-[10px] text-emerald-400/90 font-medium truncate">{roleLabel}</span>
-              </div>
+              <p className="text-xs font-semibold text-slate-900 truncate capitalize">{displayName}</p>
+              <p className="text-[11px] text-slate-500 truncate">{user?.market || 'US'} · {user?.role || 'INDIVIDUAL'}</p>
             </div>
           )}
           {!collapsed && (
             <button
+              type="button"
               onClick={() => logout()}
-              title="Logout"
-              className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+              title={t.nav.signOut}
+              aria-label={t.nav.signOut}
+              className="p-1.5 text-slate-400 hover:text-rose-700 hover:bg-slate-200/60 rounded-lg transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
           )}
         </div>
 
-        {/* Quick persona selector when expanded */}
         {!collapsed && (
-          <div className="mt-2.5 pt-2.5 border-t border-slate-800/60">
-            <label className="text-[10px] font-semibold text-slate-400 block mb-1 uppercase tracking-wider">
-              Simulation Persona:
+          <div>
+            <label htmlFor="sidebar-persona" className="text-[11px] font-medium text-slate-500 block mb-1">
+              {t.nav.demoPersona}
             </label>
             <select
-              value={user?.email === 'cust2@novara.dev' ? 'cust2' : user?.email === 'sophia@novara.dev' ? 'sophia' : 'cust1'}
+              id="sidebar-persona"
+              value={currentPersonaKey}
               onChange={(e) => switchPersona(e.target.value as any)}
-              className="w-full bg-slate-900 border border-slate-700 text-slate-300 text-[11px] rounded-lg px-2 py-1 focus:ring-1 focus:ring-emerald-500 outline-hidden cursor-pointer"
+              className="w-full bg-white border border-slate-200 text-slate-800 text-xs rounded-lg px-2.5 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-emerald-800/20 focus:border-emerald-800 cursor-pointer"
             >
-              <option value="cust1">Alex Rivera (US — USD)</option>
-              <option value="cust2">Mateo Silva (Brazil — BRL)</option>
-              <option value="sophia">Sophia Martinez (VIP — USD)</option>
+              <option value="cust1">Alex Rivera (US · USD)</option>
+              <option value="cust2">Mateo Silva (Brazil · BRL)</option>
+              <option value="sophia">Sophia Martinez (VIP · USD)</option>
             </select>
           </div>
         )}
@@ -224,4 +216,3 @@ export const Sidebar: React.FC<SidebarProps> = ({
     </aside>
   );
 };
-

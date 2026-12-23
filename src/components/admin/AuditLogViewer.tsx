@@ -1,22 +1,19 @@
 /**
- * Novara Financial — Immutable Forensic Audit Log Viewer
- * Stage 2, Prompt 10
+ * Novara Financial — Audit Trail
+ * Light editorial append-only log viewer with domain filter and search.
  */
 
-import React, { useState, useEffect } from 'react';
-import {
-  FileSearch,
-  Search,
-  Filter,
-  CheckCircle2,
-  Lock,
-  RefreshCw,
-  Clock,
-  Shield,
-  Layers,
-  FileText,
-} from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Search, RefreshCw } from 'lucide-react';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { subscribeSyncEvents } from '../../utils/liveSync.ts';
+
+const SOURCE_STYLE: Record<string, string> = {
+  ACCOUNT: 'text-emerald-800',
+  TRANSFER: 'text-blue-700',
+  SECURITY: 'text-rose-700',
+  LEDGER: 'text-slate-800',
+};
 
 export const AuditLogViewer: React.FC = () => {
   const { apiClient, user } = useCustomerAuth();
@@ -24,197 +21,163 @@ export const AuditLogViewer: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Filters
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState('ALL');
-  const [actorFilter, setActorFilter] = useState('');
 
-  const fetchLogs = async () => {
-    setIsLoading(true);
+  const fetchLogs = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     setError(null);
     try {
       const res = await apiClient.getAdminAuditLogs({
         source: sourceFilter !== 'ALL' ? sourceFilter : undefined,
-        action: search || undefined,
-        actor: actorFilter || undefined,
+        action: search.trim() || undefined,
         limit: 100,
       });
 
       if (res.success && res.data) {
         setLogs(res.data);
       } else {
-        setError((res as any).error?.message || 'Failed to list forensic audit records');
+        setError((res as any).error?.message || 'Unable to load audit records.');
       }
     } catch (err: any) {
-      setError(err?.message || 'Error communicating with forensic audit log service');
+      setError(err?.message || 'Unable to reach the audit log service.');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
-  };
+  }, [apiClient, sourceFilter, search]);
 
   useEffect(() => {
     fetchLogs();
-  }, [sourceFilter, user]);
-
-  const getSourceBadge = (source: string) => {
-    switch (source) {
-      case 'ACCOUNT':
-        return 'bg-emerald-950 text-emerald-400 border-emerald-800';
-      case 'TRANSFER':
-        return 'bg-purple-950 text-purple-400 border-purple-800';
-      case 'SECURITY':
-        return 'bg-rose-950 text-rose-400 border-rose-800';
-      case 'LEDGER':
-        return 'bg-blue-950 text-blue-400 border-blue-800';
-      default:
-        return 'bg-slate-900 text-slate-400 border-slate-700';
-    }
-  };
+    const onFocus = () => fetchLogs(true);
+    window.addEventListener('focus', onFocus);
+    const unsubscribe = subscribeSyncEvents(() => fetchLogs(true));
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      unsubscribe();
+    };
+  }, [fetchLogs, user?.id]);
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-800 gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-white flex items-center space-x-2">
-            <span>Forensic Audit Log Trail</span>
-            <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800 flex items-center space-x-1">
-              <Lock className="w-2.5 h-2.5" />
-              <span>APPEND-ONLY • IMMUTABLE</span>
-            </span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Tamper-evident audit telemetry aggregated across account mutations, transfer workflows, authentication events, and ledger postings.
+          <h1 className="font-display text-3xl text-slate-950 tracking-tight">Audit Trail</h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Append-only log across account changes, balance adjustments, transfers, security events, and ledger postings.
           </p>
         </div>
 
         <button
-          onClick={fetchLogs}
-          className="flex items-center space-x-2 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium border border-slate-700 transition-colors self-start sm:self-auto"
+          type="button"
+          onClick={() => fetchLogs()}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs font-medium transition-colors self-start sm:self-auto cursor-pointer"
         >
-          <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Refresh Audit Feed</span>
+          <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+          <span>Refresh</span>
         </button>
       </div>
 
-      {/* Immutability Notice Banner */}
-      <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center space-x-3 text-xs text-slate-400 font-mono">
-        <Shield className="w-4 h-4 text-emerald-400 shrink-0" />
-        <div>
-          <span className="font-bold text-slate-300">Statutory Compliance Invariant: </span>
-          <span>
-            Forensic audit logs are strictly append-only. No administrative role (including SUPER_ADMIN) possesses modification or deletion authority over audit history.
-          </span>
-        </div>
-      </div>
-
-      {/* Toolbar / Search Filters */}
-      <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+      {/* Filters */}
+      <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search action keyword (e.g. RESTRICT, TRANSFER, LOGIN)..."
+            placeholder="Search action (e.g. RESTRICT, CREDIT, LOGIN)"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && fetchLogs()}
-            className="w-full pl-9 pr-4 py-2 bg-slate-900 border border-slate-800 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-600 transition-colors"
+            className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-emerald-800"
           />
         </div>
 
-        <div className="flex items-center space-x-3">
-          {/* Source Domain Filter */}
-          <div className="flex items-center space-x-1.5 text-xs text-slate-400">
-            <Filter className="w-3.5 h-3.5 text-slate-500" />
-            <span>Domain:</span>
-            <select
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
-              className="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-600"
-            >
-              <option value="ALL">All Domains</option>
-              <option value="ACCOUNT">ACCOUNT</option>
-              <option value="TRANSFER">TRANSFER</option>
-              <option value="SECURITY">SECURITY</option>
-              <option value="LEDGER">LEDGER</option>
-            </select>
-          </div>
+        <div className="flex items-center gap-2.5">
+          <select
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            aria-label="Filter by domain"
+            className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-700 focus:outline-none focus:border-emerald-800"
+          >
+            <option value="ALL">All domains</option>
+            <option value="ACCOUNT">Account</option>
+            <option value="TRANSFER">Transfer</option>
+            <option value="SECURITY">Security</option>
+            <option value="LEDGER">Ledger</option>
+          </select>
 
           <button
-            onClick={fetchLogs}
-            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium transition-colors"
+            type="button"
+            onClick={() => fetchLogs()}
+            className="px-3.5 py-2 bg-emerald-900 hover:bg-emerald-950 text-white rounded-lg text-xs font-medium cursor-pointer"
           >
-            Apply Query
+            Apply
           </button>
         </div>
       </div>
 
-      {/* Logs Table */}
-      {isLoading ? (
-        <div className="flex flex-col items-center justify-center p-12 text-slate-400 bg-slate-950 border border-slate-800 rounded-xl">
-          <RefreshCw className="w-6 h-6 animate-spin text-emerald-500 mb-2" />
-          <span className="text-xs">Querying multi-source audit records...</span>
-        </div>
-      ) : error ? (
-        <div className="p-6 bg-rose-950/40 border border-rose-800 rounded-xl text-rose-300 text-xs">
-          {error}
-        </div>
-      ) : logs.length === 0 ? (
-        <div className="p-12 text-center bg-slate-950 border border-slate-800 rounded-xl text-slate-400">
-          <FileSearch className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-          <div className="text-sm font-semibold text-slate-300">No Audit Events Found</div>
-          <div className="text-xs text-slate-500 mt-1">No log entries matched your filter parameters.</div>
-        </div>
-      ) : (
-        <div className="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+      {/* Table */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden">
+        {isLoading ? (
+          <div className="p-12 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
+            <RefreshCw className="w-5 h-5 animate-spin text-emerald-800" />
+            <span>Loading audit trail…</span>
+          </div>
+        ) : error ? (
+          <div className="p-8 text-center text-xs text-rose-700 space-y-2">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={() => fetchLogs()}
+              className="font-semibold text-emerald-900 hover:underline cursor-pointer"
+            >
+              Try again
+            </button>
+          </div>
+        ) : logs.length === 0 ? (
+          <div className="p-12 text-center text-xs text-slate-500">
+            No audit events match your current filters.
+          </div>
+        ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs font-mono">
-              <thead className="bg-slate-900/80 text-slate-400 uppercase text-[10px] tracking-wider border-b border-slate-800">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-100 text-[11px] font-medium text-slate-500 bg-slate-50/60">
                 <tr>
-                  <th className="py-3.5 px-4">Log ID</th>
-                  <th className="py-3.5 px-4">Domain</th>
-                  <th className="py-3.5 px-4">Action</th>
-                  <th className="py-3.5 px-4">Actor</th>
-                  <th className="py-3.5 px-4">Target Resource / Details</th>
-                  <th className="py-3.5 px-4 text-right">Timestamp (UTC)</th>
+                  <th className="py-3 px-5">Domain</th>
+                  <th className="py-3 px-4">Action</th>
+                  <th className="py-3 px-4">Actor</th>
+                  <th className="py-3 px-4">Details</th>
+                  <th className="py-3 px-5 text-right">Timestamp</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80">
+              <tbody className="divide-y divide-slate-100">
                 {logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-900/50 transition-colors">
-                    <td className="py-3.5 px-4 text-slate-500 text-[10px]">{log.id}</td>
-
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`text-[9px] font-bold px-2 py-0.5 rounded border uppercase ${getSourceBadge(
-                          log.source,
-                        )}`}
-                      >
-                        {log.source}
-                      </span>
+                  <tr key={log.id} className="hover:bg-slate-50/70">
+                    <td className={`py-3.5 px-5 font-medium whitespace-nowrap ${SOURCE_STYLE[log.source] || 'text-slate-600'}`}>
+                      {log.source}
                     </td>
-
-                    <td className="py-3.5 px-4 font-bold text-slate-200">{log.action}</td>
-
-                    <td className="py-3.5 px-4 text-slate-300">{log.actorId}</td>
-
-                    <td className="py-3.5 px-4 text-slate-400 max-w-xs truncate">
-                      <div>{log.resource}</div>
+                    <td className="py-3.5 px-4 font-mono text-[11px] font-medium text-slate-950 whitespace-nowrap">
+                      {log.action}
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                      {log.actorId}
+                    </td>
+                    <td className="py-3.5 px-4 text-slate-600 max-w-xs">
+                      <div className="truncate font-mono text-[11px]">{log.resource}</div>
                       {log.reason && (
-                        <div className="text-[10px] text-amber-400/90 italic">Reason: {log.reason}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 truncate">{log.reason}</div>
                       )}
                     </td>
-
-                    <td className="py-3.5 px-4 text-right text-slate-400 text-[11px]">
-                      {new Date(log.timestamp).toISOString()}
+                    <td className="py-3.5 px-5 text-right text-slate-500 font-mono text-[11px] tabular-nums whitespace-nowrap">
+                      {new Date(log.timestamp).toLocaleString()}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

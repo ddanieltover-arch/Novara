@@ -30,21 +30,25 @@ export const TransactionDetailsModal: React.FC<TransactionDetailsModalProps> = (
   if (!transaction) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
-      <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-xs">
+      <div className="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="p-6 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-800/80 border border-emerald-600/50 flex items-center justify-center text-white shadow-inner">
-              <Receipt className="w-5 h-5 text-emerald-300" />
+            <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-900">
+              <Receipt className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-white">Transaction Details</h3>
-              <p className="text-xs font-mono text-emerald-400">{transaction.reference}</p>
+              <h3 className="font-display text-lg font-medium text-slate-950">Transaction Details</h3>
+              <p className="text-xs font-mono text-slate-500">{transaction.reference}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-white rounded-xl cursor-pointer">
-            <X className="w-5 h-5" />
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-slate-400 hover:text-slate-900 rounded-lg cursor-pointer"
+          >
+            <X className="w-4 h-4" />
           </button>
         </div>
 

@@ -335,7 +335,9 @@ export type AccountAuditAction =
   | 'ACCOUNT_RESTRICTION_LIFTED'
   | 'ACCOUNT_SUSPENDED'
   | 'ACCOUNT_REINSTATED'
-  | 'ACCOUNT_CLOSED';
+  | 'ACCOUNT_CLOSED'
+  | 'ACCOUNT_BALANCE_CREDITED'
+  | 'ACCOUNT_BALANCE_DEBITED';
 
 export interface AccountAuditEvent {
   id: string;
@@ -614,4 +616,100 @@ export interface StatementPreviewResult {
   generatedAt: string;
 }
 
+// --- Cards & Card Spending ---
+export type CardType = 'VIRTUAL' | 'METAL';
+export type CardStatus = 'ACTIVE' | 'FROZEN' | 'CANCELLED';
+export type CardSpendChannel = 'ONLINE' | 'IN_STORE' | 'INTERNATIONAL';
 
+export interface CardControls {
+  onlinePayments: boolean;
+  internationalPayments: boolean;
+  contactlessPayments: boolean;
+}
+
+export interface CardRecordDto {
+  id: string;
+  customerId: string;
+  customerEmail?: string;
+  accountId: string;
+  accountNumber: string;
+  currency: 'USD' | 'BRL' | 'XAF';
+  cardType: CardType;
+  nickname: string;
+  cardholderName: string;
+  brand: 'NOVARA PAY';
+  maskedNumber: string;
+  last4: string;
+  fullNumber?: string;
+  expiryMonth: string;
+  expiryYear: string;
+  cvv?: string;
+  status: CardStatus;
+  monthlyLimit: string;
+  dailyLimit: string;
+  spentThisMonth: string;
+  spentToday: string;
+  controls: CardControls;
+  frozenReason?: string | null;
+  frozenBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CardTransactionDto {
+  id: string;
+  cardId: string;
+  cardLast4: string;
+  cardNickname: string;
+  customerId: string;
+  accountId: string;
+  accountNumber: string;
+  merchantName: string;
+  merchantCategory: string;
+  channel: CardSpendChannel;
+  amount: string;
+  currency: 'USD' | 'BRL' | 'XAF';
+  status: 'SETTLED' | 'DECLINED';
+  declineReason?: string | null;
+  reference: string;
+  journalEntryId?: string | null;
+  createdAt: string;
+}
+
+export interface IssueCardInput {
+  accountId: string;
+  cardType: CardType;
+  nickname: string;
+  monthlyLimit: string;
+  dailyLimit: string;
+}
+
+export interface UpdateCardControlsInput {
+  nickname?: string;
+  monthlyLimit?: string;
+  dailyLimit?: string;
+  controls?: Partial<CardControls>;
+}
+
+export interface SimulateCardSpendInput {
+  merchantName: string;
+  merchantCategory: string;
+  channel: CardSpendChannel;
+  amount: string;
+}
+
+export interface CardSpendResult {
+  transaction: CardTransactionDto;
+  card: CardRecordDto;
+  updatedAccountBalance: string;
+}
+
+export interface AdminCardsOverview {
+  totalCards: number;
+  activeCards: number;
+  frozenCards: number;
+  cancelledCards: number;
+  totalSettledVolumeByCurrency: Record<string, string>;
+  cards: CardRecordDto[];
+  recentTransactions: CardTransactionDto[];
+}

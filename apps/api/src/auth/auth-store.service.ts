@@ -288,6 +288,13 @@ export class AuthStoreService {
     );
   }
 
+  public getTotalActiveSessions(): number {
+    const now = new Date();
+    return Array.from(this.sessions.values()).filter(
+      (s) => !s.isRevoked && s.expiresAt > now,
+    ).length;
+  }
+
   public updateSession(id: string, updates: Partial<DbSessionRecord>): DbSessionRecord {
     const existing = this.sessions.get(id);
     if (!existing) {

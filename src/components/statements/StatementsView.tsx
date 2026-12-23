@@ -5,17 +5,12 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  FileText,
   Download,
   Calendar,
-  ShieldAlert,
-  Printer,
   FileCheck2,
-  Info,
   Loader2,
   AlertCircle,
   CheckCircle2,
-  Table,
   Eye,
   RefreshCw,
 } from 'lucide-react';
@@ -26,10 +21,11 @@ import {
   StatementFormat,
 } from '@novara/shared';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
-import { EmptyState } from '../common/EmptyState.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
 
 export const StatementsView: React.FC = () => {
-  const { apiClient, user } = useCustomerAuth();
+  const { apiClient } = useCustomerAuth();
+  const { t, locale } = useTranslation();
   const [accounts, setAccounts] = useState<CustomerAccountWithBalance[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [startDate, setStartDate] = useState<string>(() => {
@@ -117,10 +113,15 @@ export const StatementsView: React.FC = () => {
         setSuccessMsg(`Statement ${res.data.statementReference} generated successfully.`);
         await fetchStatements();
 
-        // Trigger browser download via token URL
+        // Trigger browser download via token URL without window.open
         if (res.data.downloadToken) {
           const downloadUrl = apiClient.getStatementDownloadUrl(res.data.downloadToken);
-          window.open(downloadUrl, '_blank');
+          const link = document.createElement('a');
+          link.href = downloadUrl;
+          link.rel = 'noopener noreferrer';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
         }
       }
     } catch (err: any) {
@@ -132,31 +133,13 @@ export const StatementsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs">
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200">
-            Audit Ledger Reports
-          </span>
-          <span className="text-xs text-slate-400">• Persistent PostgreSQL Reports</span>
-        </div>
-        <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-          Simulated Activity Statements & Exports
+      {/* Header Row — Light Editorial */}
+      <div>
+        <p className="text-xs text-slate-500">{t.statements.badge}</p>
+        <h2 className="font-display text-2xl sm:text-3xl font-medium text-slate-950 tracking-tight mt-0.5">
+          {t.statements.title}
         </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Generate, preview, and download immutable statement reports derived from balanced General Ledger journal entries.
-        </p>
-      </div>
-
-      {/* Strict Compliance Disclaimer */}
-      <div className="p-4 rounded-2xl bg-slate-900 text-white border border-slate-800 flex items-start gap-3 text-xs">
-        <Info className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-        <div>
-          <strong className="text-emerald-300 font-bold">Non-Banking Statement Notice:</strong>
-          <p className="mt-0.5 text-slate-300 leading-relaxed">
-            SIMULATED ACCOUNT ACTIVITY REPORT — NOT AN OFFICIAL BANK STATEMENT. Novara Financial operates exclusively in an isolated financial simulation environment. Exported activity reports represent double-entry ledger summaries and must not be used for legal banking or tax purposes.
-          </p>
-        </div>
+        <p className="text-sm text-slate-500 mt-1">{t.statements.subtitle}</p>
       </div>
 
       {error && (
@@ -183,14 +166,14 @@ export const StatementsView: React.FC = () => {
         {isLoadingAccounts ? (
           <div className="flex items-center gap-2 text-xs text-slate-500 py-4">
             <Loader2 className="w-4 h-4 animate-spin text-emerald-800" />
-            <span>Loading customer accounts...</span>
+            <span>{t.common.loading}</span>
           </div>
         ) : accounts.length === 0 ? (
           <p className="text-xs text-slate-500">No active accounts available for statement export.</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Select Account</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t.statements.selectAccount}</label>
               <select
                 value={selectedAccountId}
                 onChange={(e) => {
@@ -208,7 +191,7 @@ export const StatementsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Start Date</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t.statements.startDate}</label>
               <input
                 type="date"
                 value={startDate}
@@ -221,7 +204,7 @@ export const StatementsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">End Date</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t.statements.endDate}</label>
               <input
                 type="date"
                 value={endDate}
@@ -234,14 +217,14 @@ export const StatementsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Export Format</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t.statements.format}</label>
               <select
                 value={format}
                 onChange={(e) => setFormat(e.target.value as StatementFormat)}
                 className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-800 text-slate-900"
               >
-                <option value="CSV">CSV Spreadsheet</option>
-                <option value="PDF">Formatted Document (PDF)</option>
+                <option value="CSV">CSV</option>
+                <option value="PDF">PDF</option>
               </select>
             </div>
           </div>
@@ -254,7 +237,7 @@ export const StatementsView: React.FC = () => {
             className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             {isPreviewing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
-            <span>Preview Statement</span>
+            <span>{t.statements.previewBtn}</span>
           </button>
 
           <button
@@ -263,7 +246,7 @@ export const StatementsView: React.FC = () => {
             className="px-5 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             {isExporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-            <span>Generate & Download</span>
+            <span>{t.statements.exportBtn}</span>
           </button>
         </div>
       </div>
@@ -321,12 +304,12 @@ export const StatementsView: React.FC = () => {
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase text-[10px]">
-                  <th className="py-2.5 px-3">Date</th>
-                  <th className="py-2.5 px-3">Reference</th>
-                  <th className="py-2.5 px-3">Description</th>
+                  <th className="py-2.5 px-3">{t.common.date}</th>
+                  <th className="py-2.5 px-3">{t.common.reference}</th>
+                  <th className="py-2.5 px-3">{t.transactions.description}</th>
                   <th className="py-2.5 px-3 text-right">Debit (-)</th>
                   <th className="py-2.5 px-3 text-right">Credit (+)</th>
-                  <th className="py-2.5 px-3 text-right">Balance</th>
+                  <th className="py-2.5 px-3 text-right">{t.common.availableBalance}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -365,20 +348,20 @@ export const StatementsView: React.FC = () => {
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <FileCheck2 className="w-4 h-4 text-emerald-800" />
-            <span>Generated Statement History ({statements.length})</span>
+            <span>{t.statements.historyTitle} ({statements.length})</span>
           </h3>
 
           <button
             onClick={fetchStatements}
             className="p-2 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl transition-all border border-slate-200 cursor-pointer"
-            title="Refresh Statements List"
+            title={t.common.refresh}
           >
             <RefreshCw className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {statements.length === 0 ? (
-          <p className="text-xs text-slate-400 italic py-4">No statement reports generated yet.</p>
+          <p className="text-xs text-slate-400 italic py-4">{t.statements.noStatements}</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {statements.map((s) => (
@@ -407,7 +390,7 @@ export const StatementsView: React.FC = () => {
 
                 <div className="mt-4 pt-3 border-t border-slate-200/60 flex items-center justify-between">
                   <span className="text-[10px] text-slate-400">
-                    {new Date(s.createdAt).toLocaleDateString()}
+                    {new Date(s.createdAt).toLocaleDateString(locale)}
                   </span>
 
                   {s.downloadToken && (

@@ -17,6 +17,7 @@ import { notificationsController } from './notifications/notifications.controlle
 import { supportController } from './support/support.controller.ts';
 import { supportAdminController } from './support/support-admin.controller.ts';
 import { statementsController } from './statements/statements.controller.ts';
+import { cardsController } from './cards/cards.controller.ts';
 import {
   authenticate,
   requireRoles,
@@ -233,6 +234,8 @@ export function createApiApp(options: { isStandalone?: boolean } = {}): { app: E
 
   // Internal Transfers & Transaction Processing Routes (Stage 1, Prompt 07)
   const transfersRouter = express.Router();
+  transfersRouter.get('/fx-rates', authenticate, transfersController.getFxRates);
+  transfersRouter.post('/convert', authenticate, readOnlyAuditorGuard, transfersController.convertCurrency);
   transfersRouter.post('/preview', authenticate, transfersController.previewTransfer);
   transfersRouter.post('/', authenticate, readOnlyAuditorGuard, transfersController.initiateTransfer);
   transfersRouter.get('/', authenticate, transfersController.listTransfers);
@@ -270,8 +273,15 @@ export function createApiApp(options: { isStandalone?: boolean } = {}): { app: E
   adminRouter.get(
     '/staff',
     authenticate,
-    requireRoles('SUPER_ADMIN', 'READ_ONLY_AUDITOR'),
+    requireRoles('SUPER_ADMIN', 'SUPPORT', 'READ_ONLY_AUDITOR'),
     adminController.listStaff,
+  );
+  adminRouter.post(
+    '/accounts/:id/adjust',
+    authenticate,
+    readOnlyAuditorGuard,
+    requireRoles('SUPER_ADMIN', 'FINANCE_OPERATOR'),
+    adminController.adjustAccountBalance,
   );
   adminRouter.get(
     '/audit-logs',
@@ -292,6 +302,26 @@ export function createApiApp(options: { isStandalone?: boolean } = {}): { app: E
     requireRoles('SUPER_ADMIN', 'COMPLIANCE_OFFICER'),
     adminController.reviewComplianceApplication,
   );
+  adminRouter.get(
+    '/cards',
+    authenticate,
+    requireRoles('SUPER_ADMIN', 'COMPLIANCE_OFFICER', 'FINANCE_OPERATOR', 'SUPPORT', 'READ_ONLY_AUDITOR'),
+    cardsController.adminOverview,
+  );
+  adminRouter.post(
+    '/cards/:id/freeze',
+    authenticate,
+    readOnlyAuditorGuard,
+    requireRoles('SUPER_ADMIN', 'COMPLIANCE_OFFICER', 'SUPPORT'),
+    cardsController.freezeCard,
+  );
+  adminRouter.post(
+    '/cards/:id/unfreeze',
+    authenticate,
+    readOnlyAuditorGuard,
+    requireRoles('SUPER_ADMIN', 'COMPLIANCE_OFFICER', 'SUPPORT'),
+    cardsController.unfreezeCard,
+  );
   adminRouter.use('/support', supportAdminController.router);
 
   apiRouter.use('/admin', adminRouter);
@@ -301,6 +331,19 @@ export function createApiApp(options: { isStandalone?: boolean } = {}): { app: E
   apiRouter.use('/notifications', notificationsController.router);
   apiRouter.use('/support', supportController.router);
   apiRouter.use('/statements', statementsController.router);
+
+  // Interactive Cards & Ledger-Backed Card Spending Routes
+  const cardsRouter = express.Router();
+  cardsRouter.get('/', authenticate, cardsController.listMyCards);
+  cardsRouter.get('/transactions', authenticate, cardsController.listMyTransactions);
+  cardsRouter.get('/:id', authenticate, cardsController.getCardById);
+  cardsRouter.post('/', authenticate, readOnlyAuditorGuard, cardsController.issueCard);
+  cardsRouter.patch('/:id/controls', authenticate, readOnlyAuditorGuard, cardsController.updateControls);
+  cardsRouter.post('/:id/freeze', authenticate, readOnlyAuditorGuard, cardsController.freezeCard);
+  cardsRouter.post('/:id/unfreeze', authenticate, readOnlyAuditorGuard, cardsController.unfreezeCard);
+  cardsRouter.post('/:id/cancel', authenticate, readOnlyAuditorGuard, cardsController.cancelCard);
+  cardsRouter.post('/:id/spend', authenticate, readOnlyAuditorGuard, cardsController.simulateSpend);
+  apiRouter.use('/cards', cardsRouter);
 
   // Unmatched API routes return standard 404 JSON response
   apiRouter.use((req, res) => {

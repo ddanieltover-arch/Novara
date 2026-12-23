@@ -1,9 +1,9 @@
 /**
  * Novara Financial — Customer Top Navigation Bar
- * Stage 2, Prompt 09
+ * Clean editorial header with live search, real notification previews, and no duplicated dev buttons.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Menu,
   Search,
@@ -15,9 +15,21 @@ import {
   Shield,
   LogOut,
   Check,
-  ExternalLink,
+  Wallet,
+  Receipt,
+  Users,
+  X,
+  Loader2,
 } from 'lucide-react';
+import {
+  CustomerAccountWithBalance,
+  TransferRecord,
+  BeneficiaryRecord,
+  NotificationRecord,
+} from '@novara/shared';
 import { useCustomerAuth, SupportedLanguage } from '../../context/CustomerAuthContext.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
+import { CurrencyDisplay } from '../common/CurrencyDisplay.tsx';
 import { NavigationDestination } from './Sidebar.tsx';
 
 interface TopNavProps {
@@ -25,227 +37,525 @@ interface TopNavProps {
   onNavigate: (dest: NavigationDestination) => void;
   onOpenMobileNav: () => void;
   unreadCount?: number;
-  onOpenDevExplorer?: () => void;
   onSwitchToAdminPortal?: () => void;
+  onSelectAccountResult?: (accountNumber: string) => void;
+  onSelectTransferResult?: (reference: string) => void;
+  onSelectBeneficiaryResult?: (accountNumber: string, currency?: string, name?: string) => void;
 }
 
 export const TopNav: React.FC<TopNavProps> = ({
   currentDestination,
   onNavigate,
   onOpenMobileNav,
-  unreadCount = 2,
-  onOpenDevExplorer,
+  unreadCount = 0,
   onSwitchToAdminPortal,
+  onSelectAccountResult,
+  onSelectTransferResult,
+  onSelectBeneficiaryResult,
 }) => {
-  const { user, language, setLanguage, logout } = useCustomerAuth();
+  const { user, apiClient, logout } = useCustomerAuth();
+  const { t, language, setLanguage, locale } = useTranslation();
+
   const [showLangMenu, setShowLangMenu] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotificationsPreview, setShowNotificationsPreview] = useState(false);
 
-  const destinationTitles: Record<NavigationDestination, { title: string; subtitle: string }> = {
-    overview: { title: 'Dashboard Overview', subtitle: 'Your portfolio performance, accounts, and recent movements' },
-    accounts: { title: 'Customer Accounts', subtitle: 'Simulated currency holdings with zero mutable balance columns' },
-    transfers: { title: 'Internal Transfers', subtitle: 'Double-entry atomic transfers across customer accounts' },
-    transactions: { title: 'Transaction History', subtitle: 'Complete immutable double-entry journal postings' },
-    cards: { title: 'Payment Cards', subtitle: 'Novara physical and virtual cards program' },
-    beneficiaries: { title: 'Beneficiary Management', subtitle: 'Saved internal transfer accounts and trusted recipients' },
-    statements: { title: 'Account Statements', subtitle: 'Simulated monthly activity reports and audit ledger exports' },
-    notifications: { title: 'Notification Centre', subtitle: 'Account security notices and transaction confirmations' },
-    support: { title: 'Customer Support', subtitle: 'Help centre, live simulated support, and banking assistance' },
-    settings: { title: 'Profile & Security', subtitle: 'Personal preferences, active sessions, and multi-factor security' },
+  // Real notifications preview state
+  const [notificationsPreview, setNotificationsPreview] = useState<NotificationRecord[]>([]);
+  const [loadingNotifs, setLoadingNotifs] = useState(false);
+
+  // Live global search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchDataLoaded, setSearchDataLoaded] = useState(false);
+  const [searchAccounts, setSearchAccounts] = useState<CustomerAccountWithBalance[]>([]);
+  const [searchTransfers, setSearchTransfers] = useState<TransferRecord[]>([]);
+  const [searchBeneficiaries, setSearchBeneficiaries] = useState<BeneficiaryRecord[]>([]);
+
+  const headerRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    setSearchDataLoaded(false);
+    setSearchAccounts([]);
+    setSearchTransfers([]);
+    setSearchBeneficiaries([]);
+    setNotificationsPreview([]);
+  }, [user?.id]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        setShowLangMenu(false);
+        setShowProfileMenu(false);
+        setShowNotificationsPreview(false);
+        setIsSearchOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowLangMenu(false);
+        setShowProfileMenu(false);
+        setShowNotificationsPreview(false);
+        setIsSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
+  const ensureSearchData = async () => {
+    if (searchDataLoaded) return;
+    try {
+      const [accRes, trfRes, benRes] = await Promise.allSettled([
+        apiClient.getAccounts(),
+        apiClient.listTransfers({ limit: 50 }),
+        apiClient.getBeneficiaries(),
+      ]);
+      if (accRes.status === 'fulfilled' && accRes.value.data) {
+        setSearchAccounts(accRes.value.data);
+      }
+      if (trfRes.status === 'fulfilled' && trfRes.value.data) {
+        setSearchTransfers(trfRes.value.data);
+      }
+      if (benRes.status === 'fulfilled' && benRes.value.data) {
+        setSearchBeneficiaries(benRes.value.data.filter((b) => b.status === 'ACTIVE'));
+      }
+      setSearchDataLoaded(true);
+    } catch {
+      // Non-fatal
+    }
   };
 
-  const currentInfo = destinationTitles[currentDestination] || {
-    title: 'Novara Platform',
-    subtitle: 'Your World. Your Money. Your Future.',
+  const loadNotificationsPreview = async () => {
+    setLoadingNotifs(true);
+    try {
+      const res = await apiClient.getNotifications({ limit: 4 });
+      if (res.success && res.data) {
+        setNotificationsPreview(res.data);
+      }
+    } catch {
+      setNotificationsPreview([]);
+    } finally {
+      setLoadingNotifs(false);
+    }
   };
 
-  const languages: Array<{ code: SupportedLanguage; label: string; flag: string }> = [
-    { code: 'en', label: 'English (US)', flag: '🇺🇸' },
-    { code: 'pt', label: 'Português (BR)', flag: '🇧🇷' },
-    { code: 'fr', label: 'Français (CM)', flag: '🇨🇲' },
+  useEffect(() => {
+    if (showNotificationsPreview) {
+      loadNotificationsPreview();
+    }
+  }, [unreadCount]);
+
+  const filteredResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) {
+      return {
+        accounts: searchAccounts.slice(0, 3),
+        transfers: searchTransfers.slice(0, 3),
+        beneficiaries: searchBeneficiaries.slice(0, 3),
+      };
+    }
+
+    return {
+      accounts: searchAccounts
+        .filter(
+          (a) =>
+            a.accountNumber?.toLowerCase().includes(q) ||
+            a.currency?.toLowerCase().includes(q) ||
+            a.accountType?.toLowerCase().includes(q) ||
+            a.status?.toLowerCase().includes(q),
+        )
+        .slice(0, 4),
+      transfers: searchTransfers
+        .filter(
+          (tr) =>
+            tr.reference?.toLowerCase().includes(q) ||
+            tr.description?.toLowerCase().includes(q) ||
+            tr.currency?.toLowerCase().includes(q) ||
+            tr.sourceAccountNumber?.toLowerCase().includes(q) ||
+            tr.destinationAccountNumber?.toLowerCase().includes(q),
+        )
+        .slice(0, 4),
+      beneficiaries: searchBeneficiaries
+        .filter(
+          (b) =>
+            b.beneficiaryName?.toLowerCase().includes(q) ||
+            b.accountIdentifier?.toLowerCase().includes(q) ||
+            b.currency?.toLowerCase().includes(q),
+        )
+        .slice(0, 4),
+    };
+  }, [searchQuery, searchAccounts, searchTransfers, searchBeneficiaries]);
+
+  const totalMatches =
+    filteredResults.accounts.length +
+    filteredResults.transfers.length +
+    filteredResults.beneficiaries.length;
+
+  const currentInfo = t.nav.titles[currentDestination] || {
+    title: 'Novara',
+    subtitle: t.common.brandTagline,
+  };
+
+  const languages: Array<{ code: SupportedLanguage; label: string }> = [
+    { code: 'en', label: 'English (US)' },
+    { code: 'pt', label: 'Português (BR)' },
+    { code: 'fr', label: 'Français (CM)' },
   ];
 
-  const recentNotificationsPreview = [
-    {
-      id: 'notif-1',
-      title: 'Transfer Settled',
-      desc: 'Simulated internal transfer #TRF-9021 settled successfully.',
-      time: '12m ago',
-      type: 'transfer',
-    },
-    {
-      id: 'notif-2',
-      title: 'Security Session Active',
-      desc: 'New login session authenticated from Windows IP.',
-      time: '1h ago',
-      type: 'security',
-    },
-  ];
+  const displayName = user?.email ? user.email.split('@')[0].replace(/[._]/g, ' ') : 'Member';
 
-  const displayName = user?.email ? user.email.split('@')[0] : 'Customer';
+  const closeAllMenus = () => {
+    setShowLangMenu(false);
+    setShowProfileMenu(false);
+    setShowNotificationsPreview(false);
+    setIsSearchOpen(false);
+  };
+
+  const formatShortTime = (iso: string) => {
+    try {
+      const date = new Date(iso);
+      const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
+      const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+      if (diffSec < 60) return rtf.format(0, 'second');
+      if (diffSec < 3600) return rtf.format(-Math.floor(diffSec / 60), 'minute');
+      if (diffSec < 86400) return rtf.format(-Math.floor(diffSec / 3600), 'hour');
+      return date.toLocaleDateString(locale);
+    } catch {
+      return '';
+    }
+  };
 
   return (
-    <header className="h-18 bg-white border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20 shadow-xs">
+    <header
+      ref={headerRef}
+      className="h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200/80 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20"
+    >
       {/* Left: Mobile Toggle & Page Title */}
       <div className="flex items-center gap-3 min-w-0">
         <button
+          type="button"
           onClick={onOpenMobileNav}
-          className="md:hidden p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+          className="md:hidden p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+          aria-label="Open menu"
         >
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="flex flex-col min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider hidden sm:inline">
-              Novara /
-            </span>
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight truncate capitalize">
-              {currentInfo.title}
-            </h1>
-          </div>
-          <p className="text-xs text-slate-500 truncate hidden md:block">
-            {currentInfo.subtitle}
-          </p>
-        </div>
+        <h1 className="text-base sm:text-lg font-semibold text-slate-950 tracking-tight truncate">
+          {currentInfo.title}
+        </h1>
       </div>
 
-      {/* Middle: Search bar (Desktop) */}
-      <div className="hidden lg:flex items-center flex-1 max-w-md mx-4">
+      {/* Middle: Live Search Bar (Desktop) */}
+      <div className="hidden lg:flex items-center flex-1 max-w-md mx-4 relative">
         <div className="relative w-full">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search accounts, transfers, or references..."
-            className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200/90 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700 transition-all"
+            value={searchQuery}
+            onFocus={() => {
+              closeAllMenus();
+              setIsSearchOpen(true);
+              ensureSearchData();
+            }}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setIsSearchOpen(true);
+              ensureSearchData();
+            }}
+            placeholder={t.nav.searchPlaceholder}
+            className="w-full pl-9 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-800/20 focus:border-emerald-800 focus:bg-white transition-colors"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 cursor-pointer"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
+
+        {/* Search Results Dropdown */}
+        {isSearchOpen && (
+          <div className="absolute left-0 right-0 top-full mt-2 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 max-h-96 overflow-y-auto">
+            {totalMatches === 0 ? (
+              <div className="px-4 py-6 text-center text-xs text-slate-400">
+                {searchQuery.trim() ? t.nav.noSearchResults : t.nav.searchHint}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {filteredResults.accounts.length > 0 && (
+                  <div>
+                    <div className="px-3 py-1 text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
+                      <Wallet className="w-3 h-3" />
+                      <span>{t.nav.accounts}</span>
+                    </div>
+                    {filteredResults.accounts.map((acc) => (
+                      <button
+                        key={acc.id}
+                        type="button"
+                        onClick={() => {
+                          setIsSearchOpen(false);
+                          setSearchQuery('');
+                          if (onSelectAccountResult) onSelectAccountResult(acc.accountNumber);
+                          else onNavigate('accounts');
+                        }}
+                        className="w-full px-3 py-2 flex items-center justify-between hover:bg-slate-50 transition-colors text-left cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 truncate">
+                            {acc.currency} {acc.accountType}
+                          </p>
+                          <p className="text-[11px] font-mono text-slate-400 truncate">
+                            {acc.accountNumber}
+                          </p>
+                        </div>
+                        <CurrencyDisplay
+                          amount={acc.balance?.netBalance || '0'}
+                          currency={acc.currency}
+                          size="sm"
+                          className="text-xs! text-slate-800 font-semibold shrink-0 ml-2"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {filteredResults.beneficiaries.length > 0 && (
+                  <div className={filteredResults.accounts.length > 0 ? 'pt-2 border-t border-slate-100' : ''}>
+                    <div className="px-3 py-1 text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
+                      <Users className="w-3 h-3" />
+                      <span>{t.nav.beneficiaries}</span>
+                    </div>
+                    {filteredResults.beneficiaries.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => {
+                          setIsSearchOpen(false);
+                          setSearchQuery('');
+                          if (onSelectBeneficiaryResult) {
+                            onSelectBeneficiaryResult(b.accountIdentifier, b.currency, b.beneficiaryName);
+                          } else {
+                            onNavigate('beneficiaries');
+                          }
+                        }}
+                        className="w-full px-3 py-2 flex items-center justify-between hover:bg-slate-50 transition-colors text-left cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 truncate">{b.beneficiaryName}</p>
+                          <p className="text-[11px] font-mono text-slate-400 truncate">{b.accountIdentifier}</p>
+                        </div>
+                        <span className="text-xs font-mono font-medium text-slate-500 shrink-0 ml-2">
+                          {b.currency}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {filteredResults.transfers.length > 0 && (
+                  <div
+                    className={
+                      filteredResults.accounts.length > 0 || filteredResults.beneficiaries.length > 0
+                        ? 'pt-2 border-t border-slate-100'
+                        : ''
+                    }
+                  >
+                    <div className="px-3 py-1 text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
+                      <Receipt className="w-3 h-3" />
+                      <span>{t.nav.transactions}</span>
+                    </div>
+                    {filteredResults.transfers.map((tr) => (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        onClick={() => {
+                          setIsSearchOpen(false);
+                          setSearchQuery('');
+                          if (onSelectTransferResult) onSelectTransferResult(tr.reference);
+                          else onNavigate('transactions');
+                        }}
+                        className="w-full px-3 py-2 flex items-center justify-between hover:bg-slate-50 transition-colors text-left cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 truncate">
+                            {tr.description || tr.reference}
+                          </p>
+                          <p className="text-[11px] font-mono text-slate-400 truncate">{tr.reference}</p>
+                        </div>
+                        <CurrencyDisplay
+                          amount={tr.amount}
+                          currency={tr.currency}
+                          size="sm"
+                          className="text-xs! text-slate-800 font-semibold shrink-0 ml-2"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Right Controls */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {/* Quick Transfer CTA */}
+      <div className="flex items-center gap-2 shrink-0">
+        {/* Primary Action */}
         <button
+          type="button"
           onClick={() => onNavigate('transfers')}
-          className="hidden sm:inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer"
+          className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-900 hover:bg-emerald-950 text-white rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
         >
-          <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-300" />
-          <span>New Transfer</span>
+          <ArrowRightLeft className="w-3.5 h-3.5" />
+          <span>{t.nav.newTransfer}</span>
         </button>
 
-        {/* Operations Admin Portal Toggle */}
+        {/* Subtle Admin Console Switch */}
         {onSwitchToAdminPortal && (
           <button
+            type="button"
             onClick={onSwitchToAdminPortal}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 text-emerald-400 border border-emerald-900/60 hover:bg-slate-800 transition-colors cursor-pointer shadow-xs"
-            title="Open Novara Enterprise Operations Portal"
+            className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-950 border border-slate-200 hover:border-slate-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            title={t.nav.adminPortal}
           >
-            <Shield className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="hidden md:inline">Admin Portal</span>
-          </button>
-        )}
-
-        {/* Developer Console Toggle */}
-        {onOpenDevExplorer && (
-          <button
-            onClick={onOpenDevExplorer}
-            className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-900 border border-amber-200/80 hover:bg-amber-100 transition-colors cursor-pointer"
-            title="Open Stage 1 Architecture & Ledger Tools"
-          >
-            <Shield className="w-3.5 h-3.5 text-amber-700" />
-            <span>Dev Tools</span>
-            <ExternalLink className="w-3 h-3 opacity-60" />
+            <Shield className="w-3.5 h-3.5 text-slate-500" />
+            <span>{t.nav.adminPortal}</span>
           </button>
         )}
 
         {/* Language Selector */}
         <div className="relative">
           <button
-            onClick={() => setShowLangMenu(!showLangMenu)}
-            className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors flex items-center gap-1.5 text-xs font-medium cursor-pointer"
-            title="Change display language"
+            type="button"
+            onClick={() => {
+              const next = !showLangMenu;
+              closeAllMenus();
+              setShowLangMenu(next);
+            }}
+            className="p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-lg transition-colors flex items-center gap-1 text-xs font-medium cursor-pointer"
+            title={t.nav.displayLanguage}
           >
             <Globe className="w-4 h-4 text-slate-500" />
             <span className="uppercase font-semibold hidden sm:inline">{language}</span>
-            <ChevronDown className="w-3 h-3 opacity-60" />
           </button>
 
           {showLangMenu && (
             <div className="absolute right-0 mt-2 w-44 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-50">
-              <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-                Display Language
+              <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 border-b border-slate-100">
+                {t.nav.displayLanguage}
               </div>
               {languages.map((l) => (
                 <button
                   key={l.code}
+                  type="button"
                   onClick={() => {
                     setLanguage(l.code);
                     setShowLangMenu(false);
                   }}
                   className={`w-full flex items-center justify-between px-3 py-2 text-xs transition-colors hover:bg-slate-50 cursor-pointer ${
-                    language === l.code ? 'font-bold text-emerald-900 bg-emerald-50/50' : 'text-slate-700'
+                    language === l.code ? 'font-semibold text-emerald-950 bg-emerald-50/50' : 'text-slate-700'
                   }`}
                 >
-                  <span className="flex items-center gap-2">
-                    <span>{l.flag}</span>
-                    <span>{l.label}</span>
-                  </span>
-                  {language === l.code && <Check className="w-3.5 h-3.5 text-emerald-700" />}
+                  <span>{l.label}</span>
+                  {language === l.code && <Check className="w-3.5 h-3.5 text-emerald-800" />}
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        {/* Notification Bell with Preview */}
+        {/* Notifications Bell (real API data) */}
         <div className="relative">
           <button
-            onClick={() => setShowNotificationsPreview(!showNotificationsPreview)}
-            className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors relative cursor-pointer"
-            title="Notifications"
+            type="button"
+            onClick={() => {
+              const next = !showNotificationsPreview;
+              closeAllMenus();
+              setShowNotificationsPreview(next);
+              if (next) loadNotificationsPreview();
+            }}
+            className="p-2 text-slate-600 hover:text-slate-950 hover:bg-slate-100 rounded-lg transition-colors relative cursor-pointer"
+            title={t.nav.notifications}
+            aria-label={t.nav.notifications}
           >
             <Bell className="w-4 h-4" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-700" />
             )}
           </button>
 
           {showNotificationsPreview && (
-            <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-slate-200 p-3 z-50">
+            <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-xl border border-slate-200 p-3 z-50">
               <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
-                <span className="text-xs font-bold text-slate-900">Notifications</span>
+                <span className="text-xs font-semibold text-slate-950">
+                  {t.nav.notifications}
+                  {unreadCount > 0 ? ` (${unreadCount})` : ''}
+                </span>
                 <button
+                  type="button"
                   onClick={() => {
                     setShowNotificationsPreview(false);
                     onNavigate('notifications');
                   }}
-                  className="text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 cursor-pointer"
+                  className="text-xs font-semibold text-emerald-900 hover:underline cursor-pointer"
                 >
-                  View All
+                  {t.common.viewAll}
                 </button>
               </div>
 
-              <div className="space-y-2">
-                {recentNotificationsPreview.map((n) => (
-                  <div key={n.id} className="p-2 rounded-xl bg-slate-50 hover:bg-emerald-50/50 transition-colors">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-800">{n.title}</span>
-                      <span className="text-[10px] text-slate-400 font-medium">{n.time}</span>
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">{n.desc}</p>
-                  </div>
-                ))}
-              </div>
+              {loadingNotifs ? (
+                <div className="py-6 flex items-center justify-center text-slate-400">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                </div>
+              ) : notificationsPreview.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  {t.notifications.emptyTitle}
+                </p>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {notificationsPreview.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => {
+                        setShowNotificationsPreview(false);
+                        onNavigate('notifications');
+                      }}
+                      className="w-full text-left py-2.5 px-1.5 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`text-xs truncate ${n.isRead ? 'font-medium text-slate-700' : 'font-semibold text-slate-950'}`}>
+                          {n.title}
+                        </span>
+                        <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+                          {formatShortTime(n.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{n.message}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <button
+                type="button"
                 onClick={() => {
                   setShowNotificationsPreview(false);
                   onNavigate('notifications');
                 }}
-                className="w-full mt-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors text-center cursor-pointer"
+                className="w-full mt-2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-lg transition-colors text-center cursor-pointer"
               >
-                Go to Notification Centre
+                {t.nav.goToNotifications}
               </button>
             </div>
           )}
@@ -254,31 +564,30 @@ export const TopNav: React.FC<TopNavProps> = ({
         {/* User Profile Menu */}
         <div className="relative">
           <button
-            onClick={() => setShowProfileMenu(!showProfileMenu)}
-            className="flex items-center gap-2 p-1.5 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+            type="button"
+            onClick={() => {
+              const next = !showProfileMenu;
+              closeAllMenus();
+              setShowProfileMenu(next);
+            }}
+            className="flex items-center gap-1.5 p-1 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-700 to-teal-500 text-white font-bold text-xs flex items-center justify-center shadow-xs">
+            <div className="w-8 h-8 rounded-full bg-emerald-900 text-white font-semibold text-xs flex items-center justify-center">
               {displayName.slice(0, 2).toUpperCase()}
             </div>
-            <span className="text-xs font-bold text-slate-800 hidden sm:inline capitalize">
-              {displayName}
-            </span>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:inline" />
           </button>
 
           {showProfileMenu && (
-            <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50">
+            <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50">
               <div className="px-4 py-2 border-b border-slate-100">
-                <p className="text-xs font-bold text-slate-900 capitalize">{displayName}</p>
+                <p className="text-xs font-semibold text-slate-950 capitalize">{displayName}</p>
                 <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
-                <div className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-semibold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  {user?.role || 'INDIVIDUAL'}
-                </div>
               </div>
 
               <div className="py-1">
                 <button
+                  type="button"
                   onClick={() => {
                     setShowProfileMenu(false);
                     onNavigate('settings');
@@ -286,9 +595,10 @@ export const TopNav: React.FC<TopNavProps> = ({
                   className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                 >
                   <User className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Account & Profile</span>
+                  <span>{t.nav.accountProfile}</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     setShowProfileMenu(false);
                     onNavigate('support');
@@ -296,20 +606,21 @@ export const TopNav: React.FC<TopNavProps> = ({
                   className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
                 >
                   <Shield className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Help & Support</span>
+                  <span>{t.nav.helpSupport}</span>
                 </button>
               </div>
 
               <div className="pt-1 border-t border-slate-100">
                 <button
+                  type="button"
                   onClick={() => {
                     setShowProfileMenu(false);
                     logout();
                   }}
-                  className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-red-600 hover:bg-red-50 transition-colors font-medium cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-4 py-2 text-xs text-rose-700 hover:bg-rose-50 transition-colors font-medium cursor-pointer"
                 >
-                  <LogOut className="w-3.5 h-3.5 text-red-500" />
-                  <span>Sign Out</span>
+                  <LogOut className="w-3.5 h-3.5 text-rose-600" />
+                  <span>{t.nav.signOut}</span>
                 </button>
               </div>
             </div>
@@ -319,4 +630,3 @@ export const TopNav: React.FC<TopNavProps> = ({
     </header>
   );
 };
-

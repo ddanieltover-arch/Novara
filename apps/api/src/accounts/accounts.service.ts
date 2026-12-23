@@ -12,6 +12,7 @@
  */
 
 import crypto from 'node:crypto';
+import Decimal from 'decimal.js';
 import {
   CustomerAccount,
   CustomerAccountWithBalance,
@@ -42,7 +43,7 @@ import {
 import { authStore } from '../auth/auth-store.service.ts';
 import { onboardingStore } from '../onboarding/onboarding-store.service.ts';
 import { getMarketConfig } from '../onboarding/market-registry.ts';
-import { ledgerStore } from '@novara/database';
+import { ledgerStore, ledgerPostingService } from '@novara/database';
 import { StructuredLogger } from '../common/logger/structured-logger.service.ts';
 import { notificationsService } from '../notifications/notifications.service.ts';
 
@@ -624,6 +625,196 @@ export class AccountsService {
 
     const balance = await this.ledgerService.getDerivedBalance(updated.ledgerAccountId);
     return { ...updated, balance };
+  }
+
+  /**
+   * Post an administrative credit or debit adjustment through the double-entry General Ledger.
+   * Balances are never mutated directly; every adjustment creates a balanced journal entry
+   * against the currency's settlement clearing asset account.
+   */
+  public async adjustAccountBalance(
+    accountId: string,
+    params: {
+      direction: 'CREDIT' | 'DEBIT';
+      amount: string;
+      reason: string;
+      idempotencyKey?: string;
+    },
+    actorId: string,
+    actorRole: string,
+  ): Promise<{ account: CustomerAccountWithBalance; journalEntryId: string; entryNumber: string }> {
+    if (!['SUPER_ADMIN', 'FINANCE_OPERATOR'].includes(actorRole)) {
+      const err: any = new Error(`Forbidden: Role '${actorRole}' cannot post balance adjustments.`);
+      err.status = 403;
+      err.error = 'ForbiddenRole';
+      throw err;
+    }
+
+    const account = await this.repository.findById(accountId);
+    if (!account) throw new AccountNotFoundError(accountId);
+
+    if (account.status === 'CLOSED') {
+      const err: any = new Error('Cannot adjust balance on a permanently closed account.');
+      err.status = 400;
+      err.error = 'AccountClosed';
+      throw err;
+    }
+
+    const direction = params.direction;
+    if (direction !== 'CREDIT' && direction !== 'DEBIT') {
+      const err: any = new Error("Adjustment direction must be 'CREDIT' or 'DEBIT'.");
+      err.status = 400;
+      err.error = 'ValidationError';
+      throw err;
+    }
+
+    let parsedAmount: Decimal;
+    try {
+      parsedAmount = new Decimal(params.amount);
+    } catch {
+      const err: any = new Error('Invalid monetary amount.');
+      err.status = 400;
+      err.error = 'ValidationError';
+      throw err;
+    }
+
+    if (!parsedAmount.isFinite() || parsedAmount.isNegative() || parsedAmount.isZero()) {
+      const err: any = new Error('Adjustment amount must be greater than zero.');
+      err.status = 400;
+      err.error = 'ValidationError';
+      throw err;
+    }
+
+    if (parsedAmount.gt(new Decimal('1000000'))) {
+      const err: any = new Error('Single administrative adjustment cannot exceed 1,000,000 units.');
+      err.status = 400;
+      err.error = 'LimitExceeded';
+      throw err;
+    }
+
+    const cleanReason = String(params.reason || '').trim();
+    if (cleanReason.length < 3) {
+      const err: any = new Error('A descriptive reason (at least 3 characters) is required for audit compliance.');
+      err.status = 400;
+      err.error = 'ValidationError';
+      throw err;
+    }
+
+    const decimals = account.currency === 'XAF' ? 0 : 2;
+    if (parsedAmount.decimalPlaces() > (account.currency === 'XAF' ? 0 : 4)) {
+      const err: any = new Error(`Too many decimal places for ${account.currency}.`);
+      err.status = 400;
+      err.error = 'ValidationError';
+      throw err;
+    }
+
+    const formattedAmount = parsedAmount.toFixed(account.currency === 'XAF' ? 0 : 4);
+    const displayAmount = parsedAmount.toFixed(decimals);
+
+    const clearingAccountMap: Record<string, string> = {
+      USD: 'asset-clearing-usd',
+      BRL: 'asset-clearing-brl',
+      XAF: 'asset-clearing-xaf',
+    };
+    const clearingAccountId = clearingAccountMap[account.currency];
+    if (!clearingAccountId) {
+      throw new UnsupportedAccountCurrencyError(account.currency, account.market);
+    }
+
+    // Prevent negative liability balance on debit adjustments
+    const currentBalance = await this.ledgerService.getDerivedBalance(account.ledgerAccountId);
+    if (direction === 'DEBIT' && new Decimal(currentBalance.netBalance).lt(parsedAmount)) {
+      const err: any = new Error(
+        `Insufficient funds for debit adjustment. Available balance: ${account.currency} ${currentBalance.netBalance}.`,
+      );
+      err.status = 400;
+      err.error = 'InsufficientFunds';
+      throw err;
+    }
+
+    const idempotencyKey = params.idempotencyKey || `adm-adj-${accountId}-${crypto.randomUUID()}`;
+    const correlationId = `corr-adj-${crypto.randomUUID()}`;
+
+    const lines =
+      direction === 'CREDIT'
+        ? [
+            {
+              ledgerAccountId: clearingAccountId,
+              direction: 'DEBIT' as const,
+              amount: formattedAmount,
+              currency: account.currency,
+              description: `Settlement clearing debit for admin credit (${account.accountNumber})`,
+            },
+            {
+              ledgerAccountId: account.ledgerAccountId,
+              direction: 'CREDIT' as const,
+              amount: formattedAmount,
+              currency: account.currency,
+              description: `Customer account credit: ${cleanReason}`,
+            },
+          ]
+        : [
+            {
+              ledgerAccountId: account.ledgerAccountId,
+              direction: 'DEBIT' as const,
+              amount: formattedAmount,
+              currency: account.currency,
+              description: `Customer account debit: ${cleanReason}`,
+            },
+            {
+              ledgerAccountId: clearingAccountId,
+              direction: 'CREDIT' as const,
+              amount: formattedAmount,
+              currency: account.currency,
+              description: `Settlement clearing credit for admin debit (${account.accountNumber})`,
+            },
+          ];
+
+    const journalEntry = await ledgerPostingService.postAdjustmentEntry({
+      idempotencyKey,
+      correlationId,
+      actorId,
+      reason: cleanReason,
+      description: `Admin ${direction.toLowerCase()} on ${account.accountNumber} (${account.currency} ${displayAmount})`,
+      lines,
+    });
+
+    const nowIso = new Date().toISOString();
+    await this.repository.recordAuditEvent({
+      id: `aud-${crypto.randomUUID()}`,
+      accountId,
+      actorId,
+      action: direction === 'CREDIT' ? 'ACCOUNT_BALANCE_CREDITED' : 'ACCOUNT_BALANCE_DEBITED',
+      reason: cleanReason,
+      metadata: {
+        direction,
+        amount: formattedAmount,
+        currency: account.currency,
+        journalEntryId: journalEntry.id,
+        entryNumber: journalEntry.entryNumber,
+      },
+      timestamp: nowIso,
+    });
+
+    const updatedBalance = await this.ledgerService.getDerivedBalance(account.ledgerAccountId);
+    const updatedDisplayBalance = new Decimal(updatedBalance.netBalance).toFixed(decimals);
+
+    notificationsService
+      .create({
+        userId: account.customerId,
+        category: 'ACCOUNT',
+        title: direction === 'CREDIT' ? 'Account Credited' : 'Account Debited',
+        message: `${direction === 'CREDIT' ? '+' : '-'}${account.currency} ${displayAmount} applied to ${account.accountNumber}. Reason: ${cleanReason}. Updated balance: ${account.currency} ${updatedDisplayBalance}.`,
+        referenceId: journalEntry.id,
+        referenceType: 'ACCOUNT',
+      })
+      .catch(() => {});
+
+    return {
+      account: { ...account, balance: updatedBalance },
+      journalEntryId: journalEntry.id,
+      entryNumber: journalEntry.entryNumber,
+    };
   }
 
   /**

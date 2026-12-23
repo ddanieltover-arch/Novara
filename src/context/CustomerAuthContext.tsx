@@ -8,6 +8,7 @@ import { NovaraApiClient } from '@novara/api-client';
 import { UserAuthProfile, SessionInfo } from '@novara/shared';
 
 export type SupportedLanguage = 'en' | 'pt' | 'fr';
+export type DisplayCurrency = 'USD' | 'BRL' | 'XAF';
 
 export type PersonaKey =
   | 'cust1'
@@ -25,6 +26,8 @@ export interface CustomerAuthContextValue {
   apiClient: NovaraApiClient;
   language: SupportedLanguage;
   setLanguage: (lang: SupportedLanguage) => void;
+  preferredCurrency: DisplayCurrency;
+  setPreferredCurrency: (currency: DisplayCurrency) => void;
   isLoading: boolean;
   error: string | null;
   login: (email: string, password?: string) => Promise<boolean>;
@@ -104,6 +107,7 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [user, setUser] = useState<UserAuthProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [language, setLanguage] = useState<SupportedLanguage>('en');
+  const [preferredCurrency, setPreferredCurrencyState] = useState<DisplayCurrency>('USD');
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
@@ -116,9 +120,13 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         const savedToken = localStorage.getItem('novara_customer_token');
         const savedUser = localStorage.getItem('novara_customer_user');
         const savedLang = localStorage.getItem('novara_lang') as SupportedLanguage;
+        const savedCurrency = localStorage.getItem('novara_preferred_currency') as DisplayCurrency;
 
         if (savedLang && ['en', 'pt', 'fr'].includes(savedLang)) {
           setLanguage(savedLang);
+        }
+        if (savedCurrency && ['USD', 'BRL', 'XAF'].includes(savedCurrency)) {
+          setPreferredCurrencyState(savedCurrency);
         }
 
         if (savedToken && savedUser) {
@@ -144,6 +152,15 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const changeLanguage = (lang: SupportedLanguage) => {
     setLanguage(lang);
     localStorage.setItem('novara_lang', lang);
+  };
+
+  const changePreferredCurrency = (currency: DisplayCurrency) => {
+    setPreferredCurrencyState(currency);
+    try {
+      localStorage.setItem('novara_preferred_currency', currency);
+    } catch {
+      // Non-fatal
+    }
   };
 
   const login = async (email: string, password = 'password123'): Promise<boolean> => {
@@ -262,6 +279,8 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         apiClient,
         language,
         setLanguage: changeLanguage,
+        preferredCurrency,
+        setPreferredCurrency: changePreferredCurrency,
         isLoading,
         error,
         login,

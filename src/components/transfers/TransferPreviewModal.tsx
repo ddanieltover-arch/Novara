@@ -37,24 +37,25 @@ export const TransferPreviewModal: React.FC<TransferPreviewModalProps> = ({
   if (!isOpen || !previewData) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs">
-      <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-xs">
+      <div className="bg-white rounded-2xl max-w-lg w-full shadow-xl border border-slate-200 overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="p-6 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-0.5">
-              <span>Simulation-Only Banking</span>
-              <span>•</span>
-              <span>Double-Entry Pre-Flight</span>
-            </div>
-            <h3 className="text-base font-extrabold text-white">Confirm Internal Transfer</h3>
+            <p className="text-[11px] font-medium text-emerald-800">
+              Double-Entry Pre-Flight · Simulation
+            </p>
+            <h3 className="font-display text-lg font-medium text-slate-950">
+              Confirm Internal Transfer
+            </h3>
           </div>
           <button
+            type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="p-1.5 text-slate-400 hover:text-white rounded-xl transition-colors cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-slate-900 rounded-lg transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 

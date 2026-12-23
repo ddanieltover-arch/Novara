@@ -20,10 +20,13 @@ import {
 } from 'lucide-react';
 import { NotificationRecord, NotificationCategory } from '@novara/shared';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
+import { subscribeSyncEvents } from '../../utils/liveSync.ts';
 import { EmptyState } from '../common/EmptyState.tsx';
 
 export const NotificationsView: React.FC = () => {
   const { apiClient } = useCustomerAuth();
+  const { t, locale } = useTranslation();
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -61,6 +64,15 @@ export const NotificationsView: React.FC = () => {
 
   useEffect(() => {
     fetchNotifications();
+    const onFocus = () => fetchNotifications();
+    window.addEventListener('focus', onFocus);
+    const unsubscribe = subscribeSyncEvents(() => {
+      fetchNotifications();
+    });
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      unsubscribe();
+    };
   }, [fetchNotifications]);
 
   const handleMarkAsRead = async (id: string, e?: React.MouseEvent) => {
@@ -84,7 +96,7 @@ export const NotificationsView: React.FC = () => {
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       setUnreadCount(0);
     } catch (err: any) {
-      alert(err?.message || 'Failed to mark all as read.');
+      setError(err?.message || 'Failed to mark all as read.');
     }
   };
 
@@ -94,7 +106,7 @@ export const NotificationsView: React.FC = () => {
       await apiClient.deleteNotification(id);
       setNotifications((prev) => prev.filter((n) => n.id !== id));
     } catch (err: any) {
-      alert(err?.message || 'Failed to remove notification.');
+      setError(err?.message || 'Failed to remove notification.');
     }
   };
 
@@ -117,10 +129,11 @@ export const NotificationsView: React.FC = () => {
     try {
       const date = new Date(isoString);
       const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
-      if (diffSec < 60) return 'Just now';
-      if (diffSec < 3600) return `${Math.floor(diffSec / 60)} minutes ago`;
-      if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} hours ago`;
-      return date.toLocaleDateString();
+      const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+      if (diffSec < 60) return rtf.format(0, 'second');
+      if (diffSec < 3600) return rtf.format(-Math.floor(diffSec / 60), 'minute');
+      if (diffSec < 86400) return rtf.format(-Math.floor(diffSec / 3600), 'hour');
+      return date.toLocaleDateString(locale);
     } catch {
       return isoString;
     }
@@ -128,28 +141,22 @@ export const NotificationsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs">
+      {/* Header Row — Light Editorial */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200">
-              Notification Feed
-            </span>
-            <span className="text-xs text-slate-400">• Persistent PostgreSQL Storage</span>
-          </div>
-          <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-            Notification Centre
+          <p className="text-xs text-slate-500">{t.notifications.badge}</p>
+          <h2 className="font-display text-2xl sm:text-3xl font-medium text-slate-950 tracking-tight mt-0.5">
+            {t.notifications.title}
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Audit alerts, transfer confirmations, compliance updates, and security notices for your authenticated account.
-          </p>
+          <p className="text-sm text-slate-500 mt-1">{t.notifications.subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
+            type="button"
             onClick={fetchNotifications}
-            className="p-2.5 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-xl transition-all border border-slate-200 cursor-pointer"
-            title="Refresh Notifications"
+            className="p-2.5 bg-white hover:bg-slate-50 text-slate-600 rounded-lg transition-colors border border-slate-200 cursor-pointer"
+            title={t.common.refresh}
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
@@ -159,7 +166,7 @@ export const NotificationsView: React.FC = () => {
             className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer disabled:opacity-40 shrink-0"
           >
             <CheckCheck className="w-4 h-4 text-slate-600" />
-            <span>Mark All Read</span>
+            <span>{t.notifications.markAllRead}</span>
           </button>
         </div>
       </div>
@@ -167,12 +174,12 @@ export const NotificationsView: React.FC = () => {
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200/90 shadow-xs text-xs font-semibold overflow-x-auto">
         {[
-          { id: 'ALL', label: 'All Notifications' },
-          { id: 'UNREAD', label: `Unread (${unreadCount})` },
-          { id: 'TRANSFER', label: 'Transfers' },
-          { id: 'ACCOUNT', label: 'Accounts' },
-          { id: 'SECURITY', label: 'Security' },
-          { id: 'SUPPORT', label: 'Support' },
+          { id: 'ALL', label: t.common.all },
+          { id: 'UNREAD', label: `${t.notifications.unread} (${unreadCount})` },
+          { id: 'TRANSFER', label: t.notifications.transfer },
+          { id: 'ACCOUNT', label: t.notifications.account },
+          { id: 'SECURITY', label: t.notifications.security },
+          { id: 'SUPPORT', label: t.notifications.support },
         ].map((f) => (
           <button
             key={f.id}
@@ -192,7 +199,7 @@ export const NotificationsView: React.FC = () => {
       {isLoading ? (
         <div className="bg-white p-12 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col items-center justify-center text-center">
           <Loader2 className="w-8 h-8 text-emerald-800 animate-spin mb-3" />
-          <p className="text-sm font-semibold text-slate-700">Loading your notifications...</p>
+          <p className="text-sm font-semibold text-slate-700">{t.common.loading}</p>
         </div>
       ) : error ? (
         <div className="bg-white p-8 rounded-2xl border border-rose-200 shadow-xs flex items-center gap-3 text-rose-800">
@@ -203,15 +210,15 @@ export const NotificationsView: React.FC = () => {
               onClick={fetchNotifications}
               className="text-xs underline text-rose-700 mt-1 font-semibold hover:text-rose-900 cursor-pointer"
             >
-              Try again
+              {t.common.retry}
             </button>
           </div>
         </div>
       ) : notifications.length === 0 ? (
         <EmptyState
           icon={Bell}
-          title="No Notifications in this Category"
-          description="You are completely caught up on your account activity and security notices."
+          title={t.notifications.emptyTitle}
+          description={t.notifications.emptyDesc}
         />
       ) : (
         <div className="space-y-3">

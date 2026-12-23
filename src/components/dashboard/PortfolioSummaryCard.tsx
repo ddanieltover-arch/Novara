@@ -1,31 +1,53 @@
 /**
- * Novara Financial — Multi-Currency Portfolio Summary Card
- * Stage 2, Prompt 09
+ * Novara Financial — Light Editorial Multi-Currency Portfolio Summary
  */
 
 import React from 'react';
-import { ShieldCheck, Info, Layers, TrendingUp, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { CustomerAccountWithBalance } from '@novara/shared';
-import { CurrencyDisplay } from '../common/CurrencyDisplay.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
+import { useCustomerAuth, DisplayCurrency } from '../../context/CustomerAuthContext.tsx';
 import Decimal from 'decimal.js';
 
 interface PortfolioSummaryCardProps {
   accounts: CustomerAccountWithBalance[];
   isLoading?: boolean;
+  hideBalances?: boolean;
+  onToggleHideBalances?: () => void;
 }
 
-export const PortfolioSummaryCard: React.FC<PortfolioSummaryCardProps> = ({ accounts, isLoading = false }) => {
-  // Aggregate balances per currency strictly without cross-currency addition
-  const currencyTotals: Record<string, { available: Decimal; pending: Decimal; count: number }> = {
-    USD: { available: new Decimal(0), pending: new Decimal(0), count: 0 },
-    BRL: { available: new Decimal(0), pending: new Decimal(0), count: 0 },
-    XAF: { available: new Decimal(0), pending: new Decimal(0), count: 0 },
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: '$',
+  BRL: 'R$',
+  XAF: 'FCFA',
+};
+
+const FX_PER_USD: Record<DisplayCurrency, string> = {
+  USD: '1',
+  BRL: '5.85',
+  XAF: '615',
+};
+
+export const PortfolioSummaryCard: React.FC<PortfolioSummaryCardProps> = ({
+  accounts,
+  isLoading = false,
+  hideBalances = false,
+  onToggleHideBalances,
+}) => {
+  const { t, locale } = useTranslation();
+  const { preferredCurrency, setPreferredCurrency } = useCustomerAuth();
+
+  // Aggregate balances strictly per currency without cross-currency mixing
+  const currencyTotals: Record<string, { available: Decimal; count: number }> = {
+    USD: { available: new Decimal(0), count: 0 },
+    BRL: { available: new Decimal(0), count: 0 },
+    XAF: { available: new Decimal(0), count: 0 },
   };
 
   accounts.forEach((acc) => {
     const c = acc.currency;
     if (!currencyTotals[c]) {
-      currencyTotals[c] = { available: new Decimal(0), pending: new Decimal(0), count: 0 };
+      currencyTotals[c] = { available: new Decimal(0), count: 0 };
     }
     const net = new Decimal(acc.balance?.netBalance || '0');
     currencyTotals[c].available = currencyTotals[c].available.plus(net);
@@ -34,108 +56,134 @@ export const PortfolioSummaryCard: React.FC<PortfolioSummaryCardProps> = ({ acco
 
   const activeCurrencies = Object.entries(currencyTotals).filter(([_, data]) => data.count > 0);
 
-  return (
-    <div className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900 rounded-2xl p-6 sm:p-7 text-white shadow-xl border border-emerald-800/60 relative overflow-hidden">
-      {/* Decorative background glow */}
-      <div className="absolute -right-20 -top-20 w-80 h-80 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
-      <div className="absolute -left-20 -bottom-20 w-80 h-80 rounded-full bg-teal-500/10 blur-3xl pointer-events-none" />
+  // Indicative total converted into the user's persisted display currency
+  const totalInPreferred = Object.entries(currencyTotals).reduce((sum, [code, data]) => {
+    const rateFromUsd = FX_PER_USD[code as DisplayCurrency];
+    if (!rateFromUsd) return sum;
+    const inUsd = data.available.div(new Decimal(rateFromUsd));
+    return sum.plus(inUsd.mul(new Decimal(FX_PER_USD[preferredCurrency])));
+  }, new Decimal(0));
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 relative z-10">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 px-2.5 py-0.5 rounded-full bg-emerald-800/70 border border-emerald-600/40">
-              Double-Entry General Ledger
-            </span>
-            <span className="flex items-center gap-1 text-[11px] text-emerald-300 font-medium">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Verified Invariant
-            </span>
-          </div>
-          <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-            Consolidated Holdings
+  const currencyNames: Record<string, string> = {
+    USD: t.common.usdName,
+    BRL: t.common.brlName,
+    XAF: t.common.xafName,
+  };
+
+  const formatBalance = (amount: Decimal, code: string) => {
+    const decimals = code === 'XAF' ? 0 : 2;
+    const numeric = Number(amount.toFixed(decimals));
+    if (Number.isNaN(numeric)) return amount.toFixed(decimals);
+    return numeric.toLocaleString(locale, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+  };
+
+  return (
+    <section className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden">
+      {/* Header Row */}
+      <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-slate-900 tracking-tight">
+            {t.overview.consolidatedHoldings}
           </h2>
-          <p className="text-xs text-emerald-100/70 mt-0.5">
-            Real-time balance derived from posted journal entries with zero mutable balance columns.
+          <p className="text-xs text-slate-500 mt-0.5 truncate">
+            {t.overview.segregatedCurrency} · {t.cards.convertedEquivalent}{' '}
+            <span className="font-mono font-semibold text-slate-800">
+              {preferredCurrency}{' '}
+              {hideBalances ? '•••••' : formatBalance(totalInPreferred, preferredCurrency)}
+            </span>
           </p>
         </div>
 
-        {/* Currency badge pill */}
-        <div className="flex items-center gap-1.5 bg-emerald-950/90 border border-emerald-700/50 px-3 py-1.5 rounded-xl text-xs text-emerald-200">
-          <Info className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span className="text-[11px]">No Live FX: Segregated by Currency</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <select
+            aria-label="Preferred display currency"
+            value={preferredCurrency}
+            onChange={(e) => setPreferredCurrency(e.target.value as DisplayCurrency)}
+            className="px-2.5 py-1.5 text-xs font-mono font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-lg focus:outline-none focus:border-emerald-800 cursor-pointer"
+          >
+            <option value="USD">USD</option>
+            <option value="BRL">BRL</option>
+            <option value="XAF">XAF</option>
+          </select>
+
+          {onToggleHideBalances && (
+            <button
+              type="button"
+              onClick={onToggleHideBalances}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 border border-slate-200 hover:border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+            >
+              {hideBalances ? (
+                <Eye className="w-3.5 h-3.5" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5" />
+              )}
+              <span>{hideBalances ? 'Show' : 'Hide'}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Primary Per-Currency Balances */}
+      {/* Balances Grid — separated by clean hairline dividers */}
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-pulse">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 animate-pulse">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-28 rounded-xl bg-emerald-900/40 border border-emerald-800/40" />
+            <div key={i} className="p-6 space-y-3">
+              <div className="h-3 w-28 bg-slate-100 rounded" />
+              <div className="h-9 w-40 bg-slate-100 rounded" />
+              <div className="h-3 w-24 bg-slate-100 rounded" />
+            </div>
           ))}
         </div>
       ) : activeCurrencies.length === 0 ? (
-        <div className="p-6 text-center rounded-xl bg-emerald-950/40 border border-emerald-800/30">
-          <p className="text-sm text-emerald-200">No active accounts provisioned for this customer.</p>
+        <div className="p-8 text-center text-sm text-slate-500">
+          {t.overview.noActiveAccounts}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 relative z-10">
+        <div
+          className={`grid grid-cols-1 ${
+            activeCurrencies.length === 2
+              ? 'sm:grid-cols-2'
+              : activeCurrencies.length >= 3
+                ? 'sm:grid-cols-2 lg:grid-cols-3'
+                : 'sm:grid-cols-1'
+          } divide-y sm:divide-y-0 sm:divide-x divide-slate-100`}
+        >
           {activeCurrencies.map(([code, data]) => {
-            const currencyNames: Record<string, string> = {
-              USD: 'United States Dollar',
-              BRL: 'Brazilian Real',
-              XAF: 'Central African CFA Franc',
-            };
-
+            const symbol = CURRENCY_SYMBOLS[code] || code;
             return (
-              <div
-                key={code}
-                className="bg-emerald-950/60 backdrop-blur-md rounded-xl p-4 sm:p-5 border border-emerald-700/40 hover:border-emerald-500/60 transition-all shadow-inner group"
-              >
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs px-2 py-0.5 rounded-md bg-emerald-800/80 text-emerald-200 border border-emerald-600/50">
-                      {code}
-                    </span>
-                    <span className="text-xs text-emerald-200/80 font-medium truncate">
-                      {currencyNames[code] || code}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-emerald-400 font-mono">
-                    {data.count} {data.count === 1 ? 'account' : 'accounts'}
+              <div key={code} className="p-6 flex flex-col justify-between gap-3">
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                  <span className="truncate font-medium">
+                    <span className="font-mono font-semibold text-slate-900">{code}</span>
+                    <span className="mx-1.5 text-slate-300" aria-hidden="true">·</span>
+                    <span>{currencyNames[code] || code}</span>
+                  </span>
+                  <span className="font-mono text-slate-400 tabular-nums whitespace-nowrap shrink-0">
+                    {data.count} {data.count === 1 ? t.common.account : t.common.accounts}
                   </span>
                 </div>
 
-                <div className="mt-1">
-                  <CurrencyDisplay
-                    amount={data.available.toFixed(code === 'XAF' ? 0 : 2)}
-                    currency={code}
-                    size="2xl"
-                    className="text-white"
-                  />
+                <div className="flex items-baseline gap-1.5">
+                  <span className="text-base font-medium text-slate-400 font-sans">
+                    {symbol}
+                  </span>
+                  <span className="font-display text-3xl sm:text-4xl font-medium text-slate-950 tracking-tight tabular-nums">
+                    {hideBalances ? '•••••' : formatBalance(data.available, code)}
+                  </span>
                 </div>
 
-                <div className="mt-3 pt-3 border-t border-emerald-800/50 flex items-center justify-between text-[11px] text-emerald-300/80">
-                  <span>Available Balance</span>
-                  <span className="font-semibold text-emerald-300">100% Available</span>
-                </div>
+                <p className="text-xs text-slate-500">
+                  {t.common.availableBalance}
+                </p>
               </div>
             );
           })}
         </div>
       )}
-
-      {/* Compliance / Financial Disclaimers footer */}
-      <div className="mt-5 pt-4 border-t border-emerald-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-[11px] text-emerald-200/70 relative z-10">
-        <div className="flex items-center gap-1.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-          <span>Currencies are held in isolated asset clearing legs. Cross-currency auto-conversion is strictly prohibited.</span>
-        </div>
-        <div className="font-mono text-[10px] text-emerald-400">
-          Precision: Decimal(28,4)
-        </div>
-      </div>
-    </div>
+    </section>
   );
 };
-

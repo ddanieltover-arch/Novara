@@ -1,31 +1,28 @@
 /**
- * Novara Financial — Enterprise Administration Executive Overview
- * Stage 2, Prompt 10
+ * Novara Financial — Admin Executive Overview
+ * Clean light editorial dashboard with live cross-portal refresh and real ledger integrity.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Users,
-  Wallet,
-  ArrowRightLeft,
-  ShieldCheck,
-  ShieldAlert,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
   RefreshCw,
-  TrendingUp,
-  DollarSign,
-  Activity,
+  AlertTriangle,
   ArrowUpRight,
-  Lock,
+  CheckCircle2,
 } from 'lucide-react';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { subscribeSyncEvents } from '../../utils/liveSync.ts';
 import { AdminDestination } from './AdminSidebar.tsx';
 
 interface AdminOverviewProps {
   onNavigate: (dest: AdminDestination) => void;
 }
+
+const CURRENCY_META: Array<{ code: 'USD' | 'BRL' | 'XAF'; label: string; symbol: string }> = [
+  { code: 'USD', label: 'US Dollar', symbol: '$' },
+  { code: 'BRL', label: 'Brazilian Real', symbol: 'R$ ' },
+  { code: 'XAF', label: 'Central African CFA', symbol: 'FCFA ' },
+];
 
 export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
   const { apiClient, user } = useCustomerAuth();
@@ -33,323 +30,297 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchOverview = async () => {
-    setIsLoading(true);
+  const fetchOverview = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     setError(null);
     try {
       const res = await apiClient.getAdminOverview();
       if (res.success && res.data) {
         setMetrics(res.data);
       } else {
-        setError((res as any).error?.message || 'Failed to retrieve administrative overview');
+        setError((res as any).error?.message || 'Unable to load overview metrics.');
       }
     } catch (err: any) {
-      setError(err?.message || 'Error communicating with administration backend');
+      setError(err?.message || 'Unable to reach the administration service.');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
-  };
+  }, [apiClient]);
 
   useEffect(() => {
     fetchOverview();
-  }, [user]);
+    const onFocus = () => fetchOverview(true);
+    window.addEventListener('focus', onFocus);
+    const unsubscribe = subscribeSyncEvents(() => fetchOverview(true));
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      unsubscribe();
+    };
+  }, [fetchOverview, user?.id]);
 
   if (isLoading) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] text-slate-400">
-        <RefreshCw className="w-8 h-8 animate-spin text-emerald-500 mb-3" />
-        <p className="text-sm">Aggregating platform metrics & ledger trial balances...</p>
+      <div className="space-y-6">
+        <div className="h-14 w-72 bg-slate-200/70 rounded-lg animate-pulse" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-28 bg-white border border-slate-200 rounded-xl animate-pulse" />
+          ))}
+        </div>
+        <div className="h-56 bg-white border border-slate-200 rounded-xl animate-pulse" />
       </div>
     );
   }
 
   if (error || !metrics) {
     return (
-      <div className="p-6 bg-rose-950/40 border border-rose-800 rounded-xl text-rose-200">
-        <div className="flex items-center space-x-3 mb-2">
-          <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
-          <h3 className="font-semibold text-sm">Administrative Telemetry Error</h3>
+      <div className="p-6 bg-white border border-rose-200 rounded-xl space-y-3">
+        <div className="flex items-center gap-2 text-rose-800 font-medium text-sm">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>Unable to load overview</span>
         </div>
-        <p className="text-xs text-rose-300 mb-4">{error || 'Metrics payload unavailable'}</p>
+        <p className="text-xs text-slate-600">{error || 'Overview data is unavailable.'}</p>
         <button
-          onClick={fetchOverview}
-          className="px-3 py-1.5 text-xs bg-rose-900/60 hover:bg-rose-900 text-rose-100 rounded-lg transition-colors border border-rose-700"
+          type="button"
+          onClick={() => fetchOverview()}
+          className="px-3.5 py-1.5 text-xs font-medium bg-emerald-900 hover:bg-emerald-950 text-white rounded-lg transition-colors cursor-pointer"
         >
-          Retry Connection
+          Try again
         </button>
       </div>
     );
   }
 
   const { overview, financialOperations, security } = metrics;
+  const totalAccounts =
+    (overview.activeAccounts || 0) +
+    (overview.pendingAccounts || 0) +
+    (overview.restrictedAccounts || 0) +
+    (overview.suspendedAccounts || 0) +
+    (overview.closedAccounts || 0);
+
+  const allBalanced = CURRENCY_META.every(
+    ({ code }) => financialOperations.ledgerIntegrity?.[code]?.netDelta === '0.0000' ||
+      financialOperations.ledgerIntegrity?.[code]?.isBalanced !== false,
+  );
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner / Status Line */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-800 gap-4">
+    <div className="space-y-8">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-white flex items-center space-x-2">
-            <span>Executive Operations Overview</span>
-            <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800">
-              LIVE TELEMETRY
-            </span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Real-time multi-currency settlement metrics, customer distribution, and cryptographic ledger verification.
+          <h1 className="font-display text-3xl text-slate-950 tracking-tight">Overview</h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Platform balances, customer governance, and ledger reconciliation across USD, BRL, and XAF.
           </p>
         </div>
 
         <button
-          onClick={fetchOverview}
-          className="flex items-center space-x-2 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium border border-slate-700 transition-colors self-start sm:self-auto"
+          type="button"
+          onClick={() => fetchOverview()}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs font-medium transition-colors self-start sm:self-auto cursor-pointer"
         >
-          <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Refresh Metrics</span>
+          <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+          <span>Refresh</span>
         </button>
       </div>
 
-      {/* Platform Scale Overview Cards */}
+      {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Customers */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigate('customers')}
-          className="p-5 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl cursor-pointer transition-all hover:bg-slate-900/60 group"
+          className="text-left p-5 bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl transition-colors cursor-pointer"
         >
-          <div className="flex items-center justify-between text-slate-400 mb-3">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Registered Customers</span>
-            <div className="p-2 rounded-lg bg-blue-950/80 border border-blue-800 text-blue-400 group-hover:scale-105 transition-transform">
-              <Users className="w-4 h-4" />
-            </div>
+          <div className="text-xs font-medium text-slate-500">Customers</div>
+          <div className="text-3xl font-semibold text-slate-950 tabular-nums mt-2 tracking-tight">
+            {overview.totalCustomers}
           </div>
-          <div className="text-2xl font-bold text-white tracking-tight">{overview.totalCustomers}</div>
-          <div className="flex items-center space-x-2 mt-2 text-[11px] text-slate-400 font-mono">
-            <span>Ind: {overview.individualCustomers}</span>
-            <span>•</span>
-            <span>Biz: {overview.businessCustomers}</span>
-            <span>•</span>
-            <span className="text-amber-400">App: {overview.pendingApplications}</span>
+          <div className="text-xs text-slate-500 mt-2.5 tabular-nums">
+            {overview.individualCustomers} individual · {overview.businessCustomers} business
           </div>
-        </div>
+        </button>
 
-        {/* Customer Accounts */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigate('accounts')}
-          className="p-5 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl cursor-pointer transition-all hover:bg-slate-900/60 group"
+          className="text-left p-5 bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl transition-colors cursor-pointer"
         >
-          <div className="flex items-center justify-between text-slate-400 mb-3">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Governed Accounts</span>
-            <div className="p-2 rounded-lg bg-emerald-950/80 border border-emerald-800 text-emerald-400 group-hover:scale-105 transition-transform">
-              <Wallet className="w-4 h-4" />
-            </div>
+          <div className="text-xs font-medium text-slate-500">Accounts</div>
+          <div className="text-3xl font-semibold text-slate-950 tabular-nums mt-2 tracking-tight">
+            {totalAccounts}
           </div>
-          <div className="text-2xl font-bold text-white tracking-tight">
-            {overview.activeAccounts + overview.pendingAccounts + overview.restrictedAccounts + overview.suspendedAccounts + overview.closedAccounts}
+          <div className="text-xs mt-2.5 tabular-nums text-slate-500">
+            <span className="text-emerald-800">{overview.activeAccounts} active</span>
+            {' · '}
+            <span className={overview.restrictedAccounts > 0 ? 'text-amber-700' : ''}>
+              {overview.restrictedAccounts} restricted
+            </span>
+            {' · '}
+            <span className={overview.suspendedAccounts > 0 ? 'text-rose-700' : ''}>
+              {overview.suspendedAccounts} suspended
+            </span>
           </div>
-          <div className="flex items-center space-x-2 mt-2 text-[11px] text-slate-400 font-mono">
-            <span className="text-emerald-400">Act: {overview.activeAccounts}</span>
-            <span>•</span>
-            <span className="text-amber-400">Restr: {overview.restrictedAccounts}</span>
-            <span>•</span>
-            <span className="text-rose-400">Susp: {overview.suspendedAccounts}</span>
-          </div>
-        </div>
+        </button>
 
-        {/* Platform Transfers */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigate('transfers')}
-          className="p-5 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl cursor-pointer transition-all hover:bg-slate-900/60 group"
+          className="text-left p-5 bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl transition-colors cursor-pointer"
         >
-          <div className="flex items-center justify-between text-slate-400 mb-3">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Total Transfers</span>
-            <div className="p-2 rounded-lg bg-purple-950/80 border border-purple-800 text-purple-400 group-hover:scale-105 transition-transform">
-              <ArrowRightLeft className="w-4 h-4" />
-            </div>
+          <div className="text-xs font-medium text-slate-500">Transfers</div>
+          <div className="text-3xl font-semibold text-slate-950 tabular-nums mt-2 tracking-tight">
+            {overview.totalTransfers}
           </div>
-          <div className="text-2xl font-bold text-white tracking-tight">{overview.totalTransfers}</div>
-          <div className="flex items-center space-x-2 mt-2 text-[11px] text-slate-400 font-mono">
-            <span className="text-emerald-400">Done: {financialOperations.transfersByStatus.COMPLETED}</span>
-            <span>•</span>
-            <span className="text-amber-400">Proc: {financialOperations.transfersByStatus.PROCESSING}</span>
-            <span>•</span>
-            <span className="text-rose-400">Fail: {financialOperations.transfersByStatus.FAILED}</span>
+          <div className="text-xs text-slate-500 mt-2.5 tabular-nums">
+            {financialOperations.transfersByStatus.COMPLETED} completed ·{' '}
+            {financialOperations.transfersByStatus.PROCESSING} processing ·{' '}
+            {financialOperations.transfersByStatus.FAILED} failed
           </div>
-        </div>
+        </button>
 
-        {/* Ledger Integrity State */}
-        <div
+        <button
+          type="button"
           onClick={() => onNavigate('ledger')}
-          className="p-5 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl cursor-pointer transition-all hover:bg-slate-900/60 group"
+          className="text-left p-5 bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl transition-colors cursor-pointer"
         >
-          <div className="flex items-center justify-between text-slate-400 mb-3">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">Ledger Health</span>
-            <div className="p-2 rounded-lg bg-teal-950/80 border border-teal-800 text-teal-400 group-hover:scale-105 transition-transform">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
+          <div className="text-xs font-medium text-slate-500">Trial balance</div>
+          <div className="flex items-center gap-2 mt-2.5">
+            {allBalanced ? (
+              <>
+                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                <span className="text-xl font-semibold text-emerald-900">Balanced</span>
+              </>
+            ) : (
+              <>
+                <AlertTriangle className="w-5 h-5 text-rose-700 shrink-0" />
+                <span className="text-xl font-semibold text-rose-800">Attention</span>
+              </>
+            )}
           </div>
-          <div className="text-xl font-bold text-emerald-400 flex items-center space-x-2">
-            <span>BALANCED</span>
-            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+          <div className="text-xs text-slate-500 mt-3">
+            Debits equal credits in 3 currencies
           </div>
-          <div className="text-[11px] text-slate-400 mt-2 font-mono">
-            <span>Debits == Credits across 3 currencies</span>
-          </div>
-        </div>
+        </button>
       </div>
 
-      {/* Financial Operations by Currency (Strictly Separated) */}
-      <div className="bg-slate-950 border border-slate-800 rounded-xl p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-800 gap-2 mb-4">
+      {/* Segregated Currency Settlement Volumes */}
+      <section className="bg-white border border-slate-200/90 rounded-2xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
           <div>
-            <h2 className="text-sm font-bold text-white uppercase tracking-wider flex items-center space-x-2">
-              <span>Simulated Settlement Volumes by Currency</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-400 lowercase">
-                no cross-currency addition
-              </span>
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Each currency ledger is independently reconciled with zero mathematical cross-contamination.
+            <h2 className="text-base font-semibold text-slate-950">Settlement volume by currency</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Each currency ledger is reconciled independently without cross-currency conversion.
             </p>
           </div>
           <button
+            type="button"
             onClick={() => onNavigate('ledger')}
-            className="text-xs text-emerald-400 hover:text-emerald-300 font-medium flex items-center space-x-1"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-900 hover:underline self-start sm:self-auto cursor-pointer"
           >
-            <span>View Trial Balances</span>
+            <span>Open general ledger</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* USD Ledger */}
-          <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-slate-300 font-mono">USD • US Dollar</span>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-950 border border-emerald-800 text-emerald-400">
-                BALANCED
-              </span>
-            </div>
-            <div className="text-xl font-bold font-mono text-white mb-2">
-              ${financialOperations.volumeByCurrency.USD}
-            </div>
-            <div className="text-[10px] text-slate-400 font-mono space-y-0.5 pt-2 border-t border-slate-800/80">
-              <div className="flex justify-between">
-                <span>Total Debits:</span>
-                <span className="text-slate-300">{financialOperations.ledgerIntegrity.USD.totalDebits}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Total Credits:</span>
-                <span className="text-slate-300">{financialOperations.ledgerIntegrity.USD.totalCredits}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Net Delta:</span>
-                <span className="text-emerald-400">{financialOperations.ledgerIntegrity.USD.netDelta}</span>
-              </div>
-            </div>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-100">
+          {CURRENCY_META.map(({ code, label, symbol }, index) => {
+            const integrity = financialOperations.ledgerIntegrity?.[code];
+            const balanced = integrity?.netDelta === '0.0000' || integrity?.isBalanced !== false;
+            return (
+              <div
+                key={code}
+                className={`${index === 0 ? 'pb-5 md:pb-0 md:pr-6' : index === 1 ? 'py-5 md:py-0 md:px-6' : 'pt-5 md:pt-0 md:pl-6'}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-500">
+                    {code} · {label}
+                  </span>
+                  <span className={`text-[11px] font-medium ${balanced ? 'text-emerald-800' : 'text-rose-700'}`}>
+                    {balanced ? 'Balanced' : 'Out of balance'}
+                  </span>
+                </div>
 
-          {/* BRL Ledger */}
-          <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-slate-300 font-mono">BRL • Brazilian Real</span>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-950 border border-emerald-800 text-emerald-400">
-                BALANCED
-              </span>
-            </div>
-            <div className="text-xl font-bold font-mono text-white mb-2">
-              R$ {financialOperations.volumeByCurrency.BRL}
-            </div>
-            <div className="text-[10px] text-slate-400 font-mono space-y-0.5 pt-2 border-t border-slate-800/80">
-              <div className="flex justify-between">
-                <span>Total Debits:</span>
-                <span className="text-slate-300">{financialOperations.ledgerIntegrity.BRL.totalDebits}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Total Credits:</span>
-                <span className="text-slate-300">{financialOperations.ledgerIntegrity.BRL.totalCredits}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Net Delta:</span>
-                <span className="text-emerald-400">{financialOperations.ledgerIntegrity.BRL.netDelta}</span>
-              </div>
-            </div>
-          </div>
+                <div className="text-2xl font-semibold text-slate-950 font-mono tabular-nums mt-2">
+                  {symbol}
+                  {financialOperations.volumeByCurrency?.[code] || '0.00'}
+                </div>
 
-          {/* XAF Ledger */}
-          <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-slate-300 font-mono">XAF • Central African CFA</span>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-950 border border-emerald-800 text-emerald-400">
-                BALANCED
-              </span>
-            </div>
-            <div className="text-xl font-bold font-mono text-white mb-2">
-              FCFA {financialOperations.volumeByCurrency.XAF}
-            </div>
-            <div className="text-[10px] text-slate-400 font-mono space-y-0.5 pt-2 border-t border-slate-800/80">
-              <div className="flex justify-between">
-                <span>Total Debits:</span>
-                <span className="text-slate-300">{financialOperations.ledgerIntegrity.XAF.totalDebits}</span>
+                <dl className="mt-4 space-y-1.5 text-xs font-mono tabular-nums text-slate-600">
+                  <div className="flex justify-between">
+                    <dt className="text-slate-400 font-sans">Total debits</dt>
+                    <dd>{integrity?.totalDebits || '0.0000'}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-slate-400 font-sans">Total credits</dt>
+                    <dd>{integrity?.totalCredits || '0.0000'}</dd>
+                  </div>
+                  <div className="flex justify-between">
+                    <dt className="text-slate-400 font-sans">Net delta</dt>
+                    <dd className={balanced ? 'text-emerald-800 font-medium' : 'text-rose-700 font-medium'}>
+                      {integrity?.netDelta || '0.0000'}
+                    </dd>
+                  </div>
+                </dl>
               </div>
-              <div className="flex justify-between">
-                <span>Total Credits:</span>
-                <span className="text-slate-300">{financialOperations.ledgerIntegrity.XAF.totalCredits}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Net Delta:</span>
-                <span className="text-emerald-400">{financialOperations.ledgerIntegrity.XAF.netDelta}</span>
-              </div>
-            </div>
-          </div>
+            );
+          })}
         </div>
-      </div>
+      </section>
 
-      {/* Operational Modules Quick Nav */}
+      {/* Operational Queues */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Compliance & KYC Queue */}
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-5">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center space-x-2">
-              <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <h3 className="text-sm font-bold text-white">Compliance Operations</h3>
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-6 flex flex-col justify-between gap-5">
+          <div>
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-slate-950">Compliance review queue</h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('compliance')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-900 hover:underline cursor-pointer"
+              >
+                <span>Review queue</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              onClick={() => onNavigate('compliance')}
-              className="text-xs text-emerald-400 hover:text-emerald-300 flex items-center space-x-1"
-            >
-              <span>Open Queue</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+              Submitted and under-review onboarding dossiers waiting for verification decisions.
+            </p>
           </div>
-          <p className="text-xs text-slate-400 mb-4">
-            {overview.pendingApplications} onboarding application(s) awaiting KYC verification or compliance review.
-          </p>
-          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-900 border border-slate-800 text-xs">
-            <span className="text-slate-300">Pending Review Decisions</span>
-            <span className="font-mono font-bold text-amber-400">{overview.pendingApplications}</span>
+          <div className="flex items-baseline justify-between pt-4 border-t border-slate-100">
+            <span className="text-xs text-slate-500">Pending decisions</span>
+            <span
+              className={`text-2xl font-semibold font-mono tabular-nums ${
+                overview.pendingApplications > 0 ? 'text-amber-700' : 'text-slate-950'
+              }`}
+            >
+              {overview.pendingApplications}
+            </span>
           </div>
         </div>
 
-        {/* Risk & Security Intelligence */}
-        <div className="bg-slate-950 border border-slate-800 rounded-xl p-5">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center space-x-2">
-              <ShieldAlert className="w-4 h-4 text-amber-400" />
-              <h3 className="text-sm font-bold text-white">Security & Risk Status</h3>
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-6 flex flex-col justify-between gap-5">
+          <div>
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-slate-950">Active sessions</h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('security')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-900 hover:underline cursor-pointer"
+              >
+                <span>Security events</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              onClick={() => onNavigate('security')}
-              className="text-xs text-amber-400 hover:text-amber-300 flex items-center space-x-1"
-            >
-              <span>Security Center</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+              Unrevoked, non-expired authenticated sessions across customer and staff portals.
+            </p>
           </div>
-          <p className="text-xs text-slate-400 mb-4">
-            Real-time authentication monitoring, active staff sessions, and forensic event captures.
-          </p>
-          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-900 border border-slate-800 text-xs">
-            <span className="text-slate-300">Active Staff Sessions</span>
-            <span className="font-mono font-bold text-emerald-400">{security.activeSessions}</span>
+          <div className="flex items-baseline justify-between pt-4 border-t border-slate-100">
+            <span className="text-xs text-slate-500">Currently active</span>
+            <span className="text-2xl font-semibold font-mono tabular-nums text-emerald-900">
+              {security.activeSessions}
+            </span>
           </div>
         </div>
       </div>

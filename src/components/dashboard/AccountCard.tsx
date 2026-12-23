@@ -1,128 +1,160 @@
 /**
- * Novara Financial — Customer Account Card
- * Stage 2, Prompt 09
+ * Novara Financial — Editorial Customer Account Card
  */
 
-import React from 'react';
-import { Wallet, ArrowRightLeft, ShieldAlert, CheckCircle, ExternalLink, Lock } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRightLeft, Copy, Check, CheckCircle2, ShieldAlert, Lock, Clock } from 'lucide-react';
 import { CustomerAccountWithBalance, CustomerAccountStatus } from '@novara/shared';
-import { CurrencyDisplay } from '../common/CurrencyDisplay.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
 
 interface AccountCardProps {
   account: CustomerAccountWithBalance;
   onSelect: (account: CustomerAccountWithBalance) => void;
   onTransfer?: (account: CustomerAccountWithBalance) => void;
+  hideBalance?: boolean;
 }
 
-export const AccountCard: React.FC<AccountCardProps> = ({ account, onSelect, onTransfer }) => {
-  // Mask account number safely (e.g. SIM-NOVARA-1010-USD-976755 -> SIM-NOVARA-••••-6755)
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: '$',
+  BRL: 'R$',
+  XAF: 'FCFA',
+};
+
+export const AccountCard: React.FC<AccountCardProps> = ({
+  account,
+  onSelect,
+  onTransfer,
+  hideBalance = false,
+}) => {
+  const { t, locale } = useTranslation();
+  const [copied, setCopied] = useState(false);
+
   const formatMaskedAccount = (num: string): string => {
-    if (!num) return 'SIM-••••-0000';
-    const parts = num.split('-');
-    if (parts.length >= 4) {
-      const lastPart = parts[parts.length - 1];
-      const maskedLast = lastPart.length > 4 ? `••••-${lastPart.slice(-4)}` : `••••-${lastPart}`;
-      return `${parts[0]}-${parts[1]}-${maskedLast}`;
-    }
-    return `SIM-••••-${num.slice(-4)}`;
+    if (!num) return '•••• 0000';
+    const tail = num.slice(-4);
+    return `${account.currency} · •••• ${tail}`;
   };
 
-  const getStatusBadge = (status: CustomerAccountStatus) => {
+  const handleCopy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await navigator.clipboard.writeText(account.accountNumber);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable in some sandboxed contexts
+    }
+  };
+
+  const formatBalance = () => {
+    const decimals = account.currency === 'XAF' ? 0 : 2;
+    const numeric = Number(account.balance?.netBalance || '0');
+    if (Number.isNaN(numeric)) return account.balance?.netBalance || '0';
+    return numeric.toLocaleString(locale, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+  };
+
+  const renderStatus = (status: CustomerAccountStatus) => {
     switch (status) {
       case 'ACTIVE':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            Active
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800 whitespace-nowrap shrink-0">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+            {t.common.active}
           </span>
         );
       case 'RESTRICTED':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-            <ShieldAlert className="w-3 h-3 text-amber-600" />
-            Restricted
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 whitespace-nowrap shrink-0">
+            <ShieldAlert className="w-3.5 h-3.5 text-amber-700" />
+            {t.common.restricted}
           </span>
         );
       case 'SUSPENDED':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-red-50 text-red-800 border border-red-200">
-            <Lock className="w-3 h-3 text-red-600" />
-            Suspended
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-800 whitespace-nowrap shrink-0">
+            <Lock className="w-3.5 h-3.5 text-rose-700" />
+            {t.common.suspended}
           </span>
         );
       case 'CLOSED':
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-300">
-            Closed
+          <span className="text-xs font-medium text-slate-500 whitespace-nowrap shrink-0">
+            {t.common.closed}
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200">
-            Pending
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 whitespace-nowrap shrink-0">
+            <Clock className="w-3.5 h-3.5" />
+            {t.common.pending}
           </span>
         );
     }
   };
 
+  const symbol = CURRENCY_SYMBOLS[account.currency] || account.currency;
   const isOperable = account.status === 'ACTIVE';
 
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect(account)}
-      className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-xs hover:shadow-md hover:border-emerald-700/50 transition-all cursor-pointer flex flex-col justify-between group relative overflow-hidden"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(account);
+        }
+      }}
+      className="bg-white rounded-2xl p-5 border border-slate-200/90 hover:border-slate-300 transition-colors cursor-pointer flex flex-col justify-between gap-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
     >
-      {/* Top row */}
-      <div>
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-800 group-hover:bg-emerald-800 group-hover:text-white transition-colors shadow-xs">
-              <Wallet className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="text-xs font-bold text-slate-900 uppercase">
-                {account.accountType || 'Wallet'} Account
-              </span>
-              <p className="text-[11px] font-mono text-slate-400 tracking-tight">
-                {formatMaskedAccount(account.accountNumber)}
-              </p>
-            </div>
+      {/* Top Row: Title + unboxed status */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-slate-950 capitalize truncate">
+            {(account.accountType || 'Wallet').toLowerCase()} {t.accounts.walletAccount}
+          </p>
+          <div className="flex items-center gap-1.5 mt-0.5">
+            <span className="text-xs font-mono text-slate-500 tabular-nums truncate">
+              {formatMaskedAccount(account.accountNumber)}
+            </span>
+            <button
+              type="button"
+              onClick={handleCopy}
+              title={copied ? 'Copied' : 'Copy account number'}
+              aria-label={copied ? 'Copied account number' : 'Copy account number'}
+              className="p-0.5 text-slate-400 hover:text-emerald-900 transition-colors cursor-pointer shrink-0"
+            >
+              {copied ? (
+                <Check className="w-3.5 h-3.5 text-emerald-700" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+            </button>
           </div>
-          {getStatusBadge(account.status)}
         </div>
-
-        {/* Balance Display */}
-        <div className="my-3">
-          <div className="text-[11px] font-medium text-slate-400 mb-0.5">Available Balance</div>
-          <CurrencyDisplay
-            amount={account.balance?.netBalance || '0.0000'}
-            currency={account.currency}
-            size="2xl"
-            className="text-slate-950"
-            showCode
-          />
-        </div>
-
-        {/* Anti-Overdraft Notice */}
-        <div className="text-[10px] text-slate-400 flex items-center gap-1">
-          <CheckCircle className="w-3 h-3 text-emerald-600" />
-          <span>Anti-Overdraft Protected • Zero Credit Lines</span>
-        </div>
+        {renderStatus(account.status)}
       </div>
 
-      {/* Action Footer */}
-      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect(account);
-          }}
-          className="text-xs font-semibold text-slate-600 hover:text-emerald-800 flex items-center gap-1 transition-colors cursor-pointer"
-        >
-          <span>View Details</span>
-          <ExternalLink className="w-3 h-3 opacity-60" />
-        </button>
+      {/* Balance */}
+      <div>
+        <div className="flex items-baseline gap-1.5">
+          <span className="text-sm font-medium text-slate-400">{symbol}</span>
+          <span className="font-display text-2xl sm:text-3xl font-medium text-slate-950 tracking-tight tabular-nums">
+            {hideBalance ? '•••••' : formatBalance()}
+          </span>
+        </div>
+        <p className="text-xs text-slate-500 mt-1">{t.accounts.overdraftProtected}</p>
+      </div>
+
+      {/* Footer Actions */}
+      <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-3">
+        <span className="text-xs font-medium text-slate-600 hover:text-slate-950 transition-colors">
+          {t.accounts.viewDetails}
+        </span>
 
         {isOperable && onTransfer && (
           <button
@@ -131,14 +163,13 @@ export const AccountCard: React.FC<AccountCardProps> = ({ account, onSelect, onT
               e.stopPropagation();
               onTransfer(account);
             }}
-            className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-800 text-emerald-800 hover:text-white rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 border border-emerald-200/80 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-900 hover:text-emerald-950 cursor-pointer whitespace-nowrap"
           >
-            <ArrowRightLeft className="w-3 h-3" />
-            <span>Transfer</span>
+            <ArrowRightLeft className="w-3.5 h-3.5" />
+            <span>{t.accounts.transfer}</span>
           </button>
         )}
       </div>
     </div>
   );
 };
-

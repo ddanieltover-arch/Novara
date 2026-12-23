@@ -5,6 +5,7 @@
 
 import type { Request, Response, NextFunction } from 'express';
 import { adminService, AdminService } from './admin.service.ts';
+import { accountsService } from '../accounts/accounts.service.ts';
 import { ReviewApplicationInputSchema } from '@novara/validation';
 
 export class AdminController {
@@ -138,6 +139,47 @@ export class AdminController {
         parsed.data.reviewNotes,
         parsed.data.rejectionReason,
         parsed.data.approvedTier,
+      );
+
+      res.status(200).json({
+        success: true,
+        data: result,
+        meta: { timestamp: new Date().toISOString() },
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public adjustAccountBalance = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const { id } = req.params;
+      const { direction, amount, reason, idempotencyKey } = req.body || {};
+
+      if (!direction || !amount || !reason) {
+        res.status(400).json({
+          success: false,
+          statusCode: 400,
+          message: 'direction (CREDIT or DEBIT), amount, and reason are required.',
+          error: 'ValidationError',
+        });
+        return;
+      }
+
+      const result = await accountsService.adjustAccountBalance(
+        id!,
+        {
+          direction,
+          amount: String(amount),
+          reason: String(reason),
+          idempotencyKey: idempotencyKey ? String(idempotencyKey) : undefined,
+        },
+        req.user!.userId,
+        req.user!.role,
       );
 
       res.status(200).json({

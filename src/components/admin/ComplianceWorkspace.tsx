@@ -1,25 +1,33 @@
 /**
- * Novara Financial — KYC & Compliance Workspace
- * Stage 2, Prompt 10
+ * Novara Financial — Compliance & KYC Review Workspace
+ * Fixes review eligibility to include UNDER_REVIEW and ADDITIONAL_INFORMATION_REQUIRED.
+ * Emits cross-portal sync events so customer KYC status updates immediately.
  */
 
-import React, { useState, useEffect } from 'react';
-import {
-  ShieldCheck,
-  ShieldAlert,
-  Search,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  FileCheck,
-  Eye,
-  RefreshCw,
-  X,
-  FileText,
-  Clock,
-  Lock,
-} from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { CheckCircle2, RefreshCw, X, Lock } from 'lucide-react';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { emitSyncEvent, subscribeSyncEvents } from '../../utils/liveSync.ts';
+
+const REVIEWABLE_STATUSES = ['SUBMITTED', 'UNDER_REVIEW', 'ADDITIONAL_INFORMATION_REQUIRED'];
+
+const STATUS_STYLE: Record<string, string> = {
+  APPROVED: 'text-emerald-800',
+  SUBMITTED: 'text-blue-700',
+  UNDER_REVIEW: 'text-amber-700',
+  ADDITIONAL_INFORMATION_REQUIRED: 'text-amber-700',
+  REJECTED: 'text-rose-700',
+  DRAFT: 'text-slate-500',
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  APPROVED: 'Approved',
+  SUBMITTED: 'Submitted',
+  UNDER_REVIEW: 'Under review',
+  ADDITIONAL_INFORMATION_REQUIRED: 'Info requested',
+  REJECTED: 'Rejected',
+  DRAFT: 'Draft',
+};
 
 export const ComplianceWorkspace: React.FC = () => {
   const { apiClient, user } = useCustomerAuth();
@@ -38,26 +46,33 @@ export const ComplianceWorkspace: React.FC = () => {
 
   const canReview = user?.role === 'SUPER_ADMIN' || user?.role === 'COMPLIANCE_OFFICER';
 
-  const fetchApplications = async () => {
-    setIsLoading(true);
+  const fetchApplications = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     setError(null);
     try {
       const res = await apiClient.getAdminComplianceApplications();
       if (res.success && res.data) {
         setApplications(res.data);
       } else {
-        setError((res as any).error?.message || 'Failed to list compliance applications');
+        setError((res as any).error?.message || 'Unable to load compliance applications.');
       }
     } catch (err: any) {
-      setError(err?.message || 'Error communicating with compliance engine');
+      setError(err?.message || 'Unable to reach the compliance service.');
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
-  };
+  }, [apiClient]);
 
   useEffect(() => {
     fetchApplications();
-  }, [user]);
+    const onFocus = () => fetchApplications(true);
+    window.addEventListener('focus', onFocus);
+    const unsubscribe = subscribeSyncEvents(() => fetchApplications(true));
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      unsubscribe();
+    };
+  }, [fetchApplications, user?.id]);
 
   const handleOpenReview = (app: any) => {
     setSelectedApp(app);
@@ -76,290 +91,315 @@ export const ComplianceWorkspace: React.FC = () => {
     try {
       const res = await apiClient.reviewComplianceApplication(selectedApp.id, {
         decision: reviewDecision,
-        reviewNotes: reviewNotes || `Compliance review executed by ${user?.email}`,
-        rejectionReason: reviewDecision === 'REJECT' ? rejectionReason || 'Failed simulated document verification' : undefined,
+        reviewNotes: reviewNotes.trim() || `Reviewed by ${user?.email}`,
+        rejectionReason:
+          reviewDecision === 'REJECT'
+            ? rejectionReason.trim() || 'Failed document verification'
+            : undefined,
         approvedTier: reviewDecision === 'APPROVE' ? approvedTier : undefined,
       });
 
       if (res.success) {
-        setFeedback({ success: `Application decision '${reviewDecision}' recorded successfully` });
-        setTimeout(() => {
-          setSelectedApp(null);
-          fetchApplications();
-        }, 1200);
+        const decisionText =
+          reviewDecision === 'APPROVE'
+            ? 'approved'
+            : reviewDecision === 'REJECT'
+              ? 'rejected'
+              : 'returned for additional information';
+        setFeedback({ success: `Application ${decisionText}.` });
+        emitSyncEvent({
+          type: 'COMPLIANCE_UPDATED',
+          targetCustomerId: selectedApp.userId,
+          summary: `Your verification application has been ${decisionText}.`,
+        });
+        await fetchApplications(true);
+        setTimeout(() => setSelectedApp(null), 950);
       } else {
-        setFeedback({ error: (res as any).error?.message || 'Failed to submit compliance review' });
+        setFeedback({ error: (res as any).error?.message || 'Unable to save compliance decision.' });
       }
     } catch (err: any) {
-      setFeedback({ error: err?.message || 'Error communicating with compliance endpoint' });
+      setFeedback({ error: err?.message || 'Unable to reach the compliance service.' });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'APPROVED':
-        return 'bg-emerald-950 text-emerald-400 border-emerald-800';
-      case 'SUBMITTED':
-        return 'bg-blue-950 text-blue-400 border-blue-800';
-      case 'REJECTED':
-        return 'bg-rose-950 text-rose-400 border-rose-800';
-      case 'DRAFT':
-        return 'bg-amber-950 text-amber-400 border-amber-800';
-      default:
-        return 'bg-slate-900 text-slate-400 border-slate-700';
-    }
-  };
+  const isReviewable = (status?: string) => Boolean(status && REVIEWABLE_STATUSES.includes(status));
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-800 gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-white flex items-center space-x-2">
-            <span>KYC & Compliance Operations Workspace</span>
-            <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded-full bg-blue-950 text-blue-400 border border-blue-800">
-              AUDITED
-            </span>
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Review simulated identity disclosures, verify jurisdictional compliance, and issue tier clearances.
+          <h1 className="font-display text-3xl text-slate-950 tracking-tight">Compliance & KYC</h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Review onboarding dossiers, verify regional eligibility, and issue tier decisions.
           </p>
         </div>
 
-        {!canReview && (
-          <div className="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-800 text-amber-300 text-xs">
-            <Lock className="w-3.5 h-3.5 shrink-0" />
-            <span>Review actions require COMPLIANCE_OFFICER or SUPER_ADMIN</span>
+        <button
+          type="button"
+          onClick={() => fetchApplications()}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs font-medium transition-colors self-start sm:self-auto cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-slate-500" />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {!canReview && (
+        <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+          <Lock className="w-4 h-4 shrink-0 text-amber-700" />
+          <span>
+            Review decisions require a Compliance Officer or Super Admin role.
+          </span>
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl overflow-hidden">
+        {isLoading ? (
+          <div className="p-12 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
+            <RefreshCw className="w-5 h-5 animate-spin text-emerald-800" />
+            <span>Loading applications…</span>
+          </div>
+        ) : error ? (
+          <div className="p-8 text-center text-xs text-rose-700 space-y-2">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={() => fetchApplications()}
+              className="font-semibold text-emerald-900 hover:underline cursor-pointer"
+            >
+              Try again
+            </button>
+          </div>
+        ) : applications.length === 0 ? (
+          <div className="p-12 text-center space-y-1">
+            <div className="text-sm font-medium text-slate-900">No applications in queue</div>
+            <div className="text-xs text-slate-500">All customer dossiers have been processed.</div>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-100 text-[11px] font-medium text-slate-500 bg-slate-50/60">
+                <tr>
+                  <th className="py-3 px-5">Application</th>
+                  <th className="py-3 px-4">Applicant</th>
+                  <th className="py-3 px-4">Market</th>
+                  <th className="py-3 px-4">Target tier</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Submitted</th>
+                  <th className="py-3 px-5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {applications.map((app) => {
+                  const reviewable = isReviewable(app.status) && canReview;
+                  return (
+                    <tr key={app.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3.5 px-5">
+                        <div className="font-mono font-medium text-slate-950">{app.id}</div>
+                        <div className="text-[11px] text-slate-400">{app.currentStep}</div>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-slate-700">{app.userEmail}</td>
+
+                      <td className="py-3.5 px-4 font-mono text-slate-600">{app.market}</td>
+
+                      <td className="py-3.5 px-4 text-slate-700 font-medium">{app.targetTier}</td>
+
+                      <td className="py-3.5 px-4">
+                        <span className={`font-medium ${STATUS_STYLE[app.status] || 'text-slate-600'}`}>
+                          {STATUS_LABEL[app.status] || app.status}
+                        </span>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-slate-500 tabular-nums whitespace-nowrap">
+                        {app.submittedAt ? new Date(app.submittedAt).toLocaleDateString() : 'Draft'}
+                      </td>
+
+                      <td className="py-3.5 px-5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReview(app)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                            reviewable
+                              ? 'bg-emerald-900 hover:bg-emerald-950 text-white'
+                              : 'border border-slate-200 hover:bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {reviewable ? 'Review' : 'Inspect'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
 
-      {/* Applications Table */}
-      {isLoading ? (
-        <div className="flex flex-col items-center justify-center p-12 text-slate-400 bg-slate-950 border border-slate-800 rounded-xl">
-          <RefreshCw className="w-6 h-6 animate-spin text-blue-500 mb-2" />
-          <span className="text-xs">Querying compliance intake applications...</span>
-        </div>
-      ) : error ? (
-        <div className="p-6 bg-rose-950/40 border border-rose-800 rounded-xl text-rose-300 text-xs">
-          {error}
-        </div>
-      ) : applications.length === 0 ? (
-        <div className="p-12 text-center bg-slate-950 border border-slate-800 rounded-xl text-slate-400">
-          <ShieldCheck className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-          <div className="text-sm font-semibold text-slate-300">No Applications Pending Review</div>
-          <div className="text-xs text-slate-500 mt-1">All onboarding dossiers have been evaluated.</div>
-        </div>
-      ) : (
-        <div className="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs font-mono">
-              <thead className="bg-slate-900/80 text-slate-400 uppercase text-[10px] tracking-wider border-b border-slate-800">
-                <tr>
-                  <th className="py-3.5 px-4">Application ID</th>
-                  <th className="py-3.5 px-4">User Email</th>
-                  <th className="py-3.5 px-4">Market</th>
-                  <th className="py-3.5 px-4">Target Tier</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4">Submitted</th>
-                  <th className="py-3.5 px-4 text-right">Review Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {applications.map((app) => (
-                  <tr key={app.id} className="hover:bg-slate-900/50 transition-colors">
-                    <td className="py-3.5 px-4">
-                      <div className="font-medium text-slate-200">{app.id}</div>
-                      <div className="text-[10px] text-slate-500">{app.currentStep}</div>
-                    </td>
-
-                    <td className="py-3.5 px-4 text-slate-300">{app.userEmail}</td>
-
-                    <td className="py-3.5 px-4">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-400">
-                        {app.market}
-                      </span>
-                    </td>
-
-                    <td className="py-3.5 px-4 text-slate-300 font-semibold">{app.targetTier}</td>
-
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${getStatusBadge(
-                          app.status,
-                        )}`}
-                      >
-                        {app.status}
-                      </span>
-                    </td>
-
-                    <td className="py-3.5 px-4 text-slate-400 text-[11px]">
-                      {app.submittedAt ? new Date(app.submittedAt).toLocaleDateString() : 'In Draft'}
-                    </td>
-
-                    <td className="py-3.5 px-4 text-right font-sans">
-                      <button
-                        onClick={() => handleOpenReview(app)}
-                        className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
-                          app.status === 'SUBMITTED' && canReview
-                            ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                            : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700'
-                        }`}
-                      >
-                        {app.status === 'SUBMITTED' && canReview ? 'Review Application' : 'Inspect Dossier'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Compliance Review Modal */}
+      {/* Review Modal */}
       {selectedApp && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-950 border border-slate-800 rounded-2xl max-w-xl w-full shadow-2xl p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center space-x-2">
-                <FileCheck className="w-5 h-5 text-blue-400" />
-                <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
-                  Compliance Assessment • {selectedApp.id}
-                </h3>
+        <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-[2px] z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-xl w-full shadow-xl p-6 space-y-5">
+            <div className="flex items-start justify-between gap-4 pb-3 border-b border-slate-100">
+              <div>
+                <h2 className="font-display text-xl text-slate-950 tracking-tight">
+                  Application review
+                </h2>
+                <p className="text-xs text-slate-500 font-mono mt-0.5">{selectedApp.id}</p>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedApp(null)}
-                className="text-slate-500 hover:text-white transition-colors"
+                className="text-slate-400 hover:text-slate-800 cursor-pointer"
+                aria-label="Close modal"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl space-y-2 text-xs font-mono">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Applicant Identity:</span>
-                <span className="text-slate-200">{selectedApp.userEmail}</span>
+            <dl className="grid grid-cols-2 gap-3 text-xs pb-4 border-b border-slate-100">
+              <div>
+                <dt className="text-slate-400">Applicant</dt>
+                <dd className="text-slate-900 font-medium mt-0.5 truncate">{selectedApp.userEmail}</dd>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Jurisdiction:</span>
-                <span className="text-slate-200">{selectedApp.market} ({selectedApp.customerType})</span>
+              <div>
+                <dt className="text-slate-400">Market & type</dt>
+                <dd className="text-slate-900 font-medium mt-0.5">
+                  {selectedApp.market} · {selectedApp.customerType}
+                </dd>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Target Clearance Tier:</span>
-                <span className="text-blue-400 font-bold">{selectedApp.targetTier}</span>
+              <div>
+                <dt className="text-slate-400">Requested tier</dt>
+                <dd className="text-slate-900 font-medium mt-0.5">{selectedApp.targetTier}</dd>
               </div>
-            </div>
+              <div>
+                <dt className="text-slate-400">Current status</dt>
+                <dd className={`font-medium mt-0.5 ${STATUS_STYLE[selectedApp.status] || 'text-slate-700'}`}>
+                  {STATUS_LABEL[selectedApp.status] || selectedApp.status}
+                </dd>
+              </div>
+            </dl>
 
-            {canReview && selectedApp.status === 'SUBMITTED' ? (
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label className="font-medium text-slate-300 block mb-1">Compliance Adjudication Decision:</label>
+            {canReview && isReviewable(selectedApp.status) ? (
+              <div className="space-y-4 text-xs">
+                <div className="space-y-1.5">
+                  <label className="font-medium text-slate-700 block">Decision</label>
                   <div className="grid grid-cols-3 gap-2">
-                    {(['APPROVE', 'REJECT', 'REQUEST_ADDITIONAL_INFO'] as const).map((dec) => (
+                    {[
+                      { id: 'APPROVE' as const, label: 'Approve' },
+                      { id: 'REQUEST_ADDITIONAL_INFO' as const, label: 'Request info' },
+                      { id: 'REJECT' as const, label: 'Reject' },
+                    ].map((opt) => (
                       <button
-                        key={dec}
+                        key={opt.id}
                         type="button"
-                        onClick={() => setReviewDecision(dec)}
-                        className={`py-2 px-2 rounded-lg font-mono text-[11px] font-semibold transition-colors border ${
-                          reviewDecision === dec
-                            ? dec === 'APPROVE'
-                              ? 'bg-emerald-950 border-emerald-600 text-emerald-300'
-                              : dec === 'REJECT'
-                              ? 'bg-rose-950 border-rose-600 text-rose-300'
-                              : 'bg-amber-950 border-amber-600 text-amber-300'
-                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        onClick={() => setReviewDecision(opt.id)}
+                        className={`py-2 px-2 rounded-lg border font-medium transition-colors cursor-pointer ${
+                          reviewDecision === opt.id
+                            ? opt.id === 'APPROVE'
+                              ? 'bg-emerald-900 border-emerald-900 text-white'
+                              : opt.id === 'REJECT'
+                                ? 'bg-rose-700 border-rose-700 text-white'
+                                : 'bg-amber-600 border-amber-600 text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
-                        {dec.replace('_', ' ')}
+                        {opt.label}
                       </button>
                     ))}
                   </div>
                 </div>
 
                 {reviewDecision === 'APPROVE' && (
-                  <div>
-                    <label className="font-medium text-slate-300 block mb-1">Granted Compliance Tier:</label>
+                  <div className="space-y-1.5">
+                    <label className="font-medium text-slate-700 block">Approved tier</label>
                     <select
                       value={approvedTier}
                       onChange={(e) => setApprovedTier(e.target.value as any)}
-                      className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 font-mono text-xs focus:outline-none focus:border-emerald-600"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 text-xs focus:outline-none focus:border-emerald-800"
                     >
-                      <option value="TIER_1_BASIC">TIER_1_BASIC (Standard limits)</option>
-                      <option value="TIER_2_ENHANCED">TIER_2_ENHANCED (Higher volumes)</option>
-                      <option value="TIER_3_FULL">TIER_3_FULL (Institutional & VIP)</option>
+                      <option value="TIER_1_BASIC">Tier 1 — Basic limits</option>
+                      <option value="TIER_2_ENHANCED">Tier 2 — Enhanced limits</option>
+                      <option value="TIER_3_FULL">Tier 3 — Full institutional access</option>
                     </select>
                   </div>
                 )}
 
                 {reviewDecision === 'REJECT' && (
-                  <div>
-                    <label className="font-medium text-slate-300 block mb-1">Rejection Grounds (Mandatory):</label>
+                  <div className="space-y-1.5">
+                    <label className="font-medium text-slate-700 block">Rejection reason</label>
                     <input
                       type="text"
                       value={rejectionReason}
                       onChange={(e) => setRejectionReason(e.target.value)}
-                      placeholder="e.g. Sanctions match, unverifiable corporate registration..."
-                      className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 text-xs focus:outline-none focus:border-rose-600"
+                      placeholder="e.g. Unable to verify identity document"
+                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 text-xs focus:outline-none focus:border-rose-600"
                     />
                   </div>
                 )}
 
-                <div>
-                  <label className="font-medium text-slate-300 block mb-1">Compliance Officer Notes:</label>
+                <div className="space-y-1.5">
+                  <label className="font-medium text-slate-700 block">Reviewer notes</label>
                   <textarea
                     rows={2}
                     value={reviewNotes}
                     onChange={(e) => setReviewNotes(e.target.value)}
-                    placeholder="Enter inspection remarks for the permanent audit trail..."
-                    className="w-full p-2 bg-slate-900 border border-slate-800 rounded-lg text-slate-200 text-xs focus:outline-none focus:border-blue-600"
+                    placeholder="Add context for the compliance record and customer notice…"
+                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-slate-900 text-xs focus:outline-none focus:border-emerald-800"
                   />
                 </div>
               </div>
             ) : (
-              <div className="p-3 bg-slate-900/60 border border-slate-800 rounded-lg text-xs text-slate-400 font-mono">
-                <div>Current Review Status: <span className="font-bold text-white">{selectedApp.status}</span></div>
-                {selectedApp.reviewNotes && <div className="mt-1">Review Notes: {selectedApp.reviewNotes}</div>}
+              <div className="text-xs text-slate-600 space-y-1">
+                <p>No further review action is available for this application.</p>
+                {selectedApp.reviewNotes && (
+                  <p className="text-slate-500">Notes: {selectedApp.reviewNotes}</p>
+                )}
               </div>
             )}
 
             {feedback?.error && (
-              <div className="p-2.5 bg-rose-950/60 border border-rose-800 rounded-lg text-xs text-rose-300">
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
                 {feedback.error}
               </div>
             )}
 
             {feedback?.success && (
-              <div className="p-2.5 bg-emerald-950/60 border border-emerald-800 rounded-lg text-xs text-emerald-300 flex items-center space-x-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
                 <span>{feedback.success}</span>
               </div>
             )}
 
-            <div className="pt-3 border-t border-slate-800 flex items-center justify-end space-x-2">
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
               <button
+                type="button"
                 disabled={isSubmitting}
                 onClick={() => setSelectedApp(null)}
-                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 rounded-lg text-xs border border-slate-700 transition-colors"
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
               >
                 Close
               </button>
 
-              {canReview && selectedApp.status === 'SUBMITTED' && (
+              {canReview && isReviewable(selectedApp.status) && (
                 <button
+                  type="button"
                   disabled={isSubmitting}
                   onClick={handleCommitReview}
-                  className="px-4 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition-colors flex items-center space-x-1.5"
+                  className="px-4 py-2 bg-emerald-900 hover:bg-emerald-950 text-white rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
                   {isSubmitting ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Recording Clearance...</span>
+                      <span>Saving…</span>
                     </>
                   ) : (
-                    <span>Commit Adjudication</span>
+                    <span>Save decision</span>
                   )}
                 </button>
               )}

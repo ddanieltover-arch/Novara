@@ -1,40 +1,103 @@
 /**
  * Novara Financial — Customer Application Layout Shell
- * Stage 2, Prompt 09
+ * Harmonized with the light editorial design system of the public website.
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Bell, X } from 'lucide-react';
 import { Sidebar, NavigationDestination } from './Sidebar.tsx';
 import { TopNav } from './TopNav.tsx';
 import { MobileNav } from './MobileNav.tsx';
-import { SimulationBanner } from '../common/SimulationBanner.tsx';
+import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
+import { subscribeSyncEvents, SyncEventPayload } from '../../utils/liveSync.ts';
+import { QuickActionWidget } from '../dashboard/QuickActionWidget.tsx';
 
 interface CustomerLayoutProps {
   currentDestination: NavigationDestination;
   onNavigate: (dest: NavigationDestination) => void;
   children: React.ReactNode;
-  unreadNotificationsCount?: number;
   onOpenDevExplorer?: () => void;
   onSwitchToAdminPortal?: () => void;
+  onBackToWebsite?: () => void;
+  onSearchSelectAccount?: (accountNumber: string) => void;
+  onSearchSelectTransfer?: (reference: string) => void;
+  onSearchSelectBeneficiary?: (accountNumber: string, currency?: string, name?: string) => void;
 }
 
 export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
   currentDestination,
   onNavigate,
   children,
-  unreadNotificationsCount = 2,
   onOpenDevExplorer,
   onSwitchToAdminPortal,
+  onBackToWebsite,
+  onSearchSelectAccount,
+  onSearchSelectTransfer,
+  onSearchSelectBeneficiary,
 }) => {
+  const { apiClient, user, refreshUserProfile } = useCustomerAuth();
+  const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [liveNotice, setLiveNotice] = useState<SyncEventPayload | null>(null);
+
+  const loadUnreadCount = useCallback(async () => {
+    try {
+      const res = await apiClient.getUnreadNotificationCount();
+      if (res.success && res.data) {
+        setUnreadCount(res.data.unreadCount);
+      }
+    } catch {
+      // Keep previous count on transient errors
+    }
+  }, [apiClient]);
+
+  useEffect(() => {
+    loadUnreadCount();
+    const interval = window.setInterval(loadUnreadCount, 10000);
+    const onFocus = () => {
+      loadUnreadCount();
+    };
+    window.addEventListener('focus', onFocus);
+
+    const unsubscribe = subscribeSyncEvents((evt) => {
+      const matchesUser = !evt.targetCustomerId || !user?.id || evt.targetCustomerId === user.id;
+      if (matchesUser) {
+        loadUnreadCount();
+        if (evt.type === 'COMPLIANCE_UPDATED') {
+          refreshUserProfile();
+        }
+        if (evt.summary) {
+          setLiveNotice(evt);
+        }
+      }
+    });
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      unsubscribe();
+    };
+  }, [loadUnreadCount, user?.id, currentDestination, refreshUserProfile]);
+
+  const handleOpenLiveNotice = () => {
+    if (!liveNotice) return;
+    if (liveNotice.type === 'SUPPORT_UPDATED') {
+      onNavigate('support');
+    } else if (liveNotice.type === 'CARD_UPDATED') {
+      onNavigate('cards');
+    } else if (liveNotice.type === 'ACCOUNT_UPDATED' || liveNotice.type === 'BALANCE_ADJUSTED') {
+      onNavigate('accounts');
+    } else {
+      onNavigate('notifications');
+    }
+    setLiveNotice(null);
+  };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900 selection:bg-emerald-100 selection:text-emerald-900">
-      {/* Top Universal Simulation Notice */}
-      <SimulationBanner />
-
-      {/* Main Shell Container */}
+    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900 selection:bg-emerald-100 selection:text-emerald-950">
       <div className="flex-1 flex overflow-hidden">
         {/* Desktop Sidebar */}
         <div className="hidden md:flex shrink-0">
@@ -43,7 +106,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
             onNavigate={onNavigate}
             collapsed={collapsed}
             onToggleCollapse={() => setCollapsed(!collapsed)}
-            unreadNotificationsCount={unreadNotificationsCount}
+            unreadNotificationsCount={unreadCount}
             onOpenDevExplorer={onOpenDevExplorer}
           />
         </div>
@@ -54,7 +117,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
           onClose={() => setMobileNavOpen(false)}
           currentDestination={currentDestination}
           onNavigate={onNavigate}
-          unreadCount={unreadNotificationsCount}
+          unreadCount={unreadCount}
           onOpenDevExplorer={onOpenDevExplorer}
         />
 
@@ -64,33 +127,70 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
             currentDestination={currentDestination}
             onNavigate={onNavigate}
             onOpenMobileNav={() => setMobileNavOpen(true)}
-            unreadCount={unreadNotificationsCount}
-            onOpenDevExplorer={onOpenDevExplorer}
+            unreadCount={unreadCount}
             onSwitchToAdminPortal={onSwitchToAdminPortal}
+            onSelectAccountResult={onSearchSelectAccount}
+            onSelectTransferResult={onSearchSelectTransfer}
+            onSelectBeneficiaryResult={onSearchSelectBeneficiary}
           />
 
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          <main className="flex-1 p-5 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+            {liveNotice && (
+              <div className="mb-5 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-4 text-xs text-emerald-950">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Bell className="w-4 h-4 text-emerald-800 shrink-0" />
+                  <span className="truncate font-medium">{liveNotice.summary}</span>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleOpenLiveNotice}
+                    className="font-semibold text-emerald-900 hover:underline whitespace-nowrap cursor-pointer"
+                  >
+                    {t.cards.viewUpdate}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLiveNotice(null)}
+                    aria-label={t.cards.dismissNotice}
+                    className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
             {children}
           </main>
 
-          {/* Subdued Footer */}
-          <footer className="py-4 px-6 border-t border-slate-200 text-center text-xs text-slate-400 bg-white">
-            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-              <span>
-                © 2026 Novara Financial Inc. All rights reserved. <strong>Simulation Demo Environment</strong>.
-              </span>
-              <div className="flex items-center gap-4 text-slate-500">
-                <span>ISO 4217 Multi-Currency</span>
-                <span>•</span>
-                <span>Double-Entry General Ledger</span>
-                <span>•</span>
-                <span>Prisma/PostgreSQL 16</span>
+          {/* Subtle Demo Disclaimer Footer */}
+          <footer className="py-4 px-6 pb-20 sm:pb-4 sm:pr-48 border-t border-slate-200/80 text-[11px] text-slate-500 bg-white">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+              <span>{t.common.footerNotice}</span>
+              <div className="flex items-center gap-3 text-slate-400 shrink-0">
+                <span>{t.common.footerRight1}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t.common.footerRight2}</span>
+                {onBackToWebsite && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={onBackToWebsite}
+                      className="text-slate-600 hover:text-emerald-900 font-medium underline underline-offset-2 transition-colors cursor-pointer"
+                    >
+                      Novara.com
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </footer>
         </div>
       </div>
+
+      {/* Floating Quick Action Widget (Currency Conversion & Swift Transfers) */}
+      <QuickActionWidget onNavigate={onNavigate} />
     </div>
   );
 };
-

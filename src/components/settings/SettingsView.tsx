@@ -1,42 +1,29 @@
 /**
  * Novara Financial — Customer Profile & Security Settings View
- * Stage 2, Prompt 09
  */
 
 import React, { useState, useEffect } from 'react';
 import {
   User,
   Shield,
-  Lock,
   Globe,
-  Coins,
-  KeyRound,
   CheckCircle2,
   AlertCircle,
   LogOut,
-  Smartphone,
   Laptop,
   Trash2,
-  Sparkles,
 } from 'lucide-react';
-import { useCustomerAuth, SupportedLanguage } from '../../context/CustomerAuthContext.tsx';
-import { SessionInfo } from '@novara/shared';
+import { useCustomerAuth, SupportedLanguage, DisplayCurrency } from '../../context/CustomerAuthContext.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
 
 export const SettingsView: React.FC = () => {
-  const { user, language, setLanguage, logout, sessions, fetchSessions, revokeSession, apiClient } = useCustomerAuth();
-  const [preferredCurrency, setPreferredCurrency] = useState('USD');
+  const { user, logout, sessions, fetchSessions, revokeSession, apiClient, preferredCurrency, setPreferredCurrency } = useCustomerAuth();
+  const { t, language, setLanguage, locale } = useTranslation();
   const [mfaEnrolled, setMfaEnrolled] = useState(false);
   const [mfaSecret, setMfaSecret] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaSuccess, setMfaSuccess] = useState(false);
   const [mfaError, setMfaError] = useState<string | null>(null);
-
-  // Password reset form state
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordSuccess, setPasswordSuccess] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchSessions();
@@ -77,58 +64,30 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const handleUpdatePassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPasswordError(null);
-    if (newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters long.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError('Passwords do not match.');
-      return;
-    }
-
-    // Mock password update feedback
-    setPasswordSuccess(true);
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setTimeout(() => setPasswordSuccess(false), 4000);
-  };
-
   const displayName = user?.email ? user.email.split('@')[0] : 'Customer';
 
   return (
     <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs">
-        <div className="flex items-center gap-2 mb-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200">
-            Profile & Security
-          </span>
-          <span className="text-xs text-slate-400">• Role-Based Access Control</span>
-        </div>
-        <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-          Customer Account Settings
+      {/* Header Row — Light Editorial */}
+      <div>
+        <p className="text-xs text-slate-500">{t.settings.badge}</p>
+        <h2 className="font-display text-2xl sm:text-3xl font-medium text-slate-950 tracking-tight mt-0.5">
+          {t.settings.title}
         </h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Manage your personal preferences, international language settings, and multi-factor authentication.
-        </p>
+        <p className="text-sm text-slate-500 mt-1">{t.settings.subtitle}</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left 6 Cols: Profile & Preferences */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left 6 Cols */}
         <div className="lg:col-span-6 space-y-6">
-          {/* Identity Information */}
-          <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <User className="w-4 h-4 text-emerald-700" />
-              <span>Personal Identity Profile</span>
+          <div className="bg-white rounded-2xl p-6 border border-slate-200/90 space-y-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+              <User className="w-4 h-4 text-emerald-900" />
+              <span>{t.settings.identityTitle}</span>
             </div>
 
-            <div className="flex items-center gap-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
-              <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-emerald-700 to-teal-500 text-white font-extrabold text-lg flex items-center justify-center shadow-xs">
+            <div className="flex items-center gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="w-12 h-12 rounded-xl bg-emerald-900 text-white font-semibold text-sm flex items-center justify-center">
                 {displayName.slice(0, 2).toUpperCase()}
               </div>
               <div className="flex-1 min-w-0">
@@ -138,25 +97,28 @@ export const SettingsView: React.FC = () => {
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
                     {user?.role || 'INDIVIDUAL'}
                   </span>
-                  <span className="text-[10px] text-slate-400">Market: {user?.market || 'US'}</span>
+                  <span className="text-[10px] text-slate-400">
+                    {t.settings.marketLabel}: {user?.market || 'US'}
+                  </span>
                 </div>
               </div>
             </div>
 
             <div className="text-[11px] text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">
-              Verified customer KYC profile information is locked to maintain banking audit integrity. To update your legal name or address, initiate a verified change request with compliance.
+              {t.settings.kycNote}
             </div>
           </div>
 
-          {/* Regional & Language Preferences */}
           <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-xs space-y-4">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <Globe className="w-4 h-4 text-emerald-700" />
-              <span>Regional & Language Preferences</span>
+              <span>{t.settings.regionalTitle}</span>
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-900 block mb-2">Display Language</label>
+              <label className="text-xs font-bold text-slate-900 block mb-2">
+                {t.settings.displayLanguage}
+              </label>
               <div className="grid grid-cols-3 gap-2">
                 {[
                   { code: 'en', label: 'English (US)', flag: '🇺🇸' },
@@ -180,36 +142,43 @@ export const SettingsView: React.FC = () => {
             </div>
 
             <div>
-              <label className="text-xs font-bold text-slate-900 block mb-2">Default Currency</label>
+              <label className="text-xs font-bold text-slate-900 block mb-2">
+                {t.settings.defaultCurrency}
+              </label>
               <select
                 value={preferredCurrency}
-                onChange={(e) => setPreferredCurrency(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-200 text-xs font-medium rounded-xl p-2.5 outline-hidden cursor-pointer"
+                onChange={(e) => setPreferredCurrency(e.target.value as DisplayCurrency)}
+                className="w-full bg-slate-50 border border-slate-200 text-xs font-medium rounded-xl p-2.5 outline-hidden cursor-pointer focus:border-emerald-800"
               >
-                <option value="USD">USD — United States Dollar ($)</option>
-                <option value="BRL">BRL — Brazilian Real (R$)</option>
-                <option value="XAF">XAF — Central African CFA Franc (FCFA)</option>
+                <option value="USD">USD — {t.common.usdName} ($)</option>
+                <option value="BRL">BRL — {t.common.brlName} (R$)</option>
+                <option value="XAF">XAF — {t.common.xafName} (FCFA)</option>
               </select>
             </div>
           </div>
         </div>
 
-        {/* Right 6 Cols: Security, Password & Sessions */}
+        {/* Right 6 Cols */}
         <div className="lg:col-span-6 space-y-6">
-          {/* Multi-Factor Authentication (MFA) */}
-          <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-xs space-y-4">
+          <div className="bg-white rounded-2xl p-6 border border-slate-200/90 space-y-4">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <Shield className="w-4 h-4 text-emerald-700" />
-                <span>Multi-Factor Authentication (MFA)</span>
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                <Shield className="w-4 h-4 text-emerald-900" />
+                <span>{t.settings.mfaTitle}</span>
               </div>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${mfaEnrolled ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-slate-100 text-slate-600'}`}>
-                {mfaEnrolled ? 'Active' : 'Not Configured'}
+              <span
+                className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                  mfaEnrolled
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {mfaEnrolled ? t.settings.mfaConfigured : t.settings.mfaNotConfigured}
               </span>
             </div>
 
             <p className="text-xs text-slate-500 leading-relaxed">
-              Protect your customer account with Time-based One-Time Passwords (TOTP) from Google Authenticator or 1Password.
+              {t.settings.mfaDesc}
             </p>
 
             {mfaError && (
@@ -222,7 +191,7 @@ export const SettingsView: React.FC = () => {
             {mfaSuccess && (
               <div className="p-3 bg-emerald-50 text-emerald-800 text-xs rounded-xl border border-emerald-200 flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                <span>MFA successfully enrolled and verified!</span>
+                <span>{t.settings.mfaSuccessMsg}</span>
               </div>
             )}
 
@@ -231,21 +200,21 @@ export const SettingsView: React.FC = () => {
                 onClick={handleEnrollMfa}
                 className="px-4 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer"
               >
-                Enroll Authenticator App
+                {t.settings.mfaEnrollBtn}
               </button>
             )}
 
             {mfaSecret && (
               <form onSubmit={handleVerifyMfa} className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
                 <span className="text-[11px] font-bold text-slate-800 block">
-                  1. Add secret key to your authenticator:
+                  {t.settings.mfaStep1}
                 </span>
                 <div className="p-2 bg-white rounded-lg border border-slate-200 font-mono text-xs text-center text-slate-800 font-bold select-all">
                   {mfaSecret}
                 </div>
 
                 <span className="text-[11px] font-bold text-slate-800 block">
-                  2. Enter 6-digit code generated:
+                  {t.settings.mfaStep2}
                 </span>
                 <input
                   type="text"
@@ -260,40 +229,39 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setMfaSecret(null)}
-                    className="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-800 font-semibold"
+                    className="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
                   >
-                    Cancel
+                    {t.common.cancel}
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-emerald-800 text-white rounded-xl text-xs font-bold"
+                    className="px-4 py-2 bg-emerald-800 text-white rounded-xl text-xs font-bold cursor-pointer"
                   >
-                    Verify & Activate
+                    {t.settings.mfaVerifyBtn}
                   </button>
                 </div>
               </form>
             )}
           </div>
 
-          {/* Active Sessions */}
           <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                 <Laptop className="w-4 h-4 text-emerald-700" />
-                <span>Active Login Sessions</span>
+                <span>{t.settings.sessionsTitle}</span>
               </div>
               <button
                 onClick={fetchSessions}
                 className="text-[11px] font-bold text-emerald-800 hover:underline cursor-pointer"
               >
-                Refresh
+                {t.common.refresh}
               </button>
             </div>
 
             {sessions.length === 0 ? (
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500 flex items-center justify-between">
-                <span>Current Browser Session (Windows / Chrome)</span>
-                <span className="text-emerald-700 font-bold text-[10px]">Active</span>
+                <span>{t.settings.currentSession}</span>
+                <span className="text-emerald-700 font-bold text-[10px]">{t.common.active}</span>
               </div>
             ) : (
               <div className="space-y-2">
@@ -304,10 +272,10 @@ export const SettingsView: React.FC = () => {
                   >
                     <div>
                       <span className="font-bold text-slate-900 block truncate max-w-xs">
-                        {ses.deviceInfo || 'Desktop Browser Session'}
+                        {ses.deviceInfo || t.settings.currentSession}
                       </span>
                       <span className="text-[10px] text-slate-400 font-mono">
-                        IP: {ses.ipAddress || '127.0.0.1'} • {new Date(ses.createdAt).toLocaleDateString()}
+                        IP: {ses.ipAddress || '127.0.0.1'} • {new Date(ses.createdAt).toLocaleDateString(locale)}
                       </span>
                     </div>
 
@@ -324,18 +292,17 @@ export const SettingsView: React.FC = () => {
             )}
           </div>
 
-          {/* Sign Out CTA */}
           <div className="bg-red-50/50 rounded-3xl p-5 border border-red-200/80 flex items-center justify-between">
             <div>
-              <h4 className="text-xs font-bold text-red-900">Sign Out of Session</h4>
-              <p className="text-[11px] text-red-700 mt-0.5">Clears stored authentication tokens on this device.</p>
+              <h4 className="text-xs font-bold text-red-900">{t.settings.signOutTitle}</h4>
+              <p className="text-[11px] text-red-700 mt-0.5">{t.settings.signOutDesc}</p>
             </div>
             <button
               onClick={() => logout()}
               className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Log Out</span>
+              <span>{t.settings.logOutBtn}</span>
             </button>
           </div>
         </div>
@@ -343,4 +310,3 @@ export const SettingsView: React.FC = () => {
     </div>
   );
 };
-

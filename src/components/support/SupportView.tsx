@@ -5,19 +5,15 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  HelpCircle,
   Search,
   MessageSquare,
   FileQuestion,
   ChevronDown,
   ChevronUp,
   AlertCircle,
-  CheckCircle2,
   Send,
   Plus,
   Clock,
-  User,
-  Shield,
   Loader2,
   RefreshCw,
   ArrowLeft,
@@ -29,10 +25,13 @@ import {
   SupportTicketCategory,
 } from '@novara/shared';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
+import { subscribeSyncEvents } from '../../utils/liveSync.ts';
 import { EmptyState } from '../common/EmptyState.tsx';
 
 export const SupportView: React.FC = () => {
-  const { apiClient, user } = useCustomerAuth();
+  const { apiClient } = useCustomerAuth();
+  const { t, locale } = useTranslation();
   const [activeTab, setActiveTab] = useState<'FAQS' | 'TICKETS' | 'NEW_TICKET'>('TICKETS');
   const [tickets, setTickets] = useState<SupportTicketRecord[]>([]);
   const [selectedTicket, setSelectedTicket] = useState<SupportTicketRecord | null>(null);
@@ -55,28 +54,7 @@ export const SupportView: React.FC = () => {
   const [replyText, setReplyText] = useState('');
   const [isSendingReply, setIsSendingReply] = useState(false);
 
-  const faqs = [
-    {
-      q: 'How are customer balances calculated in Novara Financial?',
-      a: 'Novara Financial uses a pure derived balance model. There are zero mutable balance fields stored in the database. Your available balance is derived dynamically via aggregate sums over immutable debit and credit lines posted to the double-entry General Ledger in PostgreSQL 16.',
-    },
-    {
-      q: 'Why are cross-currency transfers disabled?',
-      a: 'In this development milestone (Stage 2), internal transfers are strictly same-currency (USD to USD, BRL to BRL, XAF to XAF). This guarantees mathematical balancing and prevents unhedged FX risk prior to the integration of formal liquidity clearing in Stage 3.',
-    },
-    {
-      q: 'What is Anti-Overdraft Protection?',
-      a: 'Our ledger provisioning engine mathematically validates your derived balance prior to committing any transfer. If a transfer amount exceeds your available funds, the transaction is rejected atomically before any ledger posting can occur.',
-    },
-    {
-      q: 'Are these real banking deposits or legal tender?',
-      a: 'No. Novara Financial is currently operating in an isolated simulation environment. Accounts, balances, and transfers are simulation-only fixtures backed by our production-grade double-entry ledger architecture. No real money or payment rails are connected.',
-    },
-    {
-      q: 'How does idempotency protect my transfers?',
-      a: 'Every transfer submission uses a unique cryptographic idempotency key. If a network interruption occurs or the submit button is clicked twice, our PostgreSQL database constraint ensures only a single transfer is created.',
-    },
-  ];
+  const faqs = t.support.faqs;
 
   const filteredFaqs = faqs.filter(
     (f) =>
@@ -101,7 +79,21 @@ export const SupportView: React.FC = () => {
 
   useEffect(() => {
     fetchTickets();
-  }, [fetchTickets]);
+    const onFocus = () => fetchTickets();
+    window.addEventListener('focus', onFocus);
+    const unsubscribe = subscribeSyncEvents((evt) => {
+      if (evt.type === 'SUPPORT_UPDATED') {
+        fetchTickets();
+        if (selectedTicket?.id && (!evt.ticketId || evt.ticketId === selectedTicket.id)) {
+          loadTicketDetail(selectedTicket.id);
+        }
+      }
+    });
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      unsubscribe();
+    };
+  }, [fetchTickets, selectedTicket?.id]);
 
   const loadTicketDetail = async (id: string) => {
     setIsLoading(true);
@@ -111,7 +103,7 @@ export const SupportView: React.FC = () => {
         setSelectedTicket(res.data);
       }
     } catch (err: any) {
-      alert(err?.message || 'Failed to load ticket details.');
+      setError(err?.message || 'Failed to load ticket details.');
     } finally {
       setIsLoading(false);
     }
@@ -165,7 +157,7 @@ export const SupportView: React.FC = () => {
         await loadTicketDetail(selectedTicket.id);
       }
     } catch (err: any) {
-      alert(err?.message || 'Failed to send message.');
+      setError(err?.message || 'Failed to send message.');
     } finally {
       setIsSendingReply(false);
     }
@@ -190,54 +182,48 @@ export const SupportView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs">
+      {/* Header Row — Light Editorial */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200">
-              Customer Support Hub
-            </span>
-            <span className="text-xs text-slate-400">• Persistent PostgreSQL Ticketing</span>
-          </div>
-          <h2 className="text-xl font-extrabold text-slate-900 tracking-tight">
-            Support & Help Centre
+          <p className="text-xs text-slate-500">{t.support.badge}</p>
+          <h2 className="font-display text-2xl sm:text-3xl font-medium text-slate-950 tracking-tight mt-0.5">
+            {t.support.title}
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Submit inquiry tickets, track operational inquiries, and review platform documentation.
-          </p>
+          <p className="text-sm text-slate-500 mt-1">{t.support.subtitle}</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {activeTab !== 'NEW_TICKET' && (
             <button
+              type="button"
               onClick={() => {
                 setSelectedTicket(null);
                 setActiveTab('NEW_TICKET');
               }}
-              className="px-4 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer shrink-0"
+              className="px-4 py-2.5 bg-emerald-900 hover:bg-emerald-950 text-white rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
-              <Plus className="w-4 h-4 text-emerald-300" />
-              <span>Create Ticket</span>
+              <Plus className="w-4 h-4" />
+              <span>{t.support.tabNew}</span>
             </button>
           )}
         </div>
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200/90 shadow-xs text-xs font-semibold">
+      <div className="flex items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200/90 shadow-xs text-xs font-semibold overflow-x-auto">
         <button
           onClick={() => {
             setSelectedTicket(null);
             setActiveTab('TICKETS');
           }}
-          className={`px-4 py-2 rounded-xl transition-colors cursor-pointer flex items-center gap-2 ${
+          className={`px-4 py-2 rounded-xl transition-colors cursor-pointer flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'TICKETS'
               ? 'bg-emerald-800 text-white font-bold shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
           <MessageSquare className="w-4 h-4" />
-          <span>My Tickets ({tickets.length})</span>
+          <span>{t.support.tabTickets} ({tickets.length})</span>
         </button>
 
         <button
@@ -245,14 +231,14 @@ export const SupportView: React.FC = () => {
             setSelectedTicket(null);
             setActiveTab('FAQS');
           }}
-          className={`px-4 py-2 rounded-xl transition-colors cursor-pointer flex items-center gap-2 ${
+          className={`px-4 py-2 rounded-xl transition-colors cursor-pointer flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'FAQS'
               ? 'bg-emerald-800 text-white font-bold shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
           <FileQuestion className="w-4 h-4" />
-          <span>Knowledge Base & FAQs</span>
+          <span>{t.support.tabFaqs}</span>
         </button>
 
         <button
@@ -260,14 +246,14 @@ export const SupportView: React.FC = () => {
             setSelectedTicket(null);
             setActiveTab('NEW_TICKET');
           }}
-          className={`px-4 py-2 rounded-xl transition-colors cursor-pointer flex items-center gap-2 ${
+          className={`px-4 py-2 rounded-xl transition-colors cursor-pointer flex items-center gap-2 whitespace-nowrap ${
             activeTab === 'NEW_TICKET'
               ? 'bg-emerald-800 text-white font-bold shadow-xs'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
           }`}
         >
           <Plus className="w-4 h-4" />
-          <span>Open Ticket</span>
+          <span>{t.support.tabNew}</span>
         </button>
       </div>
 
@@ -278,12 +264,22 @@ export const SupportView: React.FC = () => {
             /* Detailed Ticket View */
             <div className="space-y-4">
               <button
-                onClick={() => setSelectedTicket(null)}
+                onClick={() => {
+                  setError(null);
+                  setSelectedTicket(null);
+                }}
                 className="flex items-center gap-2 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back to All Tickets</span>
               </button>
+
+              {error && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span>{error}</span>
+                </div>
+              )}
 
               <div className="bg-white p-6 rounded-2xl border border-slate-200/90 shadow-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
@@ -297,8 +293,8 @@ export const SupportView: React.FC = () => {
                     </div>
                     <h3 className="text-lg font-bold text-slate-900">{selectedTicket.subject}</h3>
                     <p className="text-xs text-slate-400 mt-1">
-                      Opened on {new Date(selectedTicket.createdAt).toLocaleString()}
-                      {selectedTicket.assignedStaffEmail ? ` • Assigned to: ${selectedTicket.assignedStaffEmail}` : ' • Unassigned'}
+                      {new Date(selectedTicket.createdAt).toLocaleString(locale)}
+                      {selectedTicket.assignedStaffEmail ? ` • ${selectedTicket.assignedStaffEmail}` : ''}
                     </p>
                   </div>
 
@@ -360,7 +356,7 @@ export const SupportView: React.FC = () => {
                     <input
                       type="text"
                       required
-                      placeholder="Type your response to the support team..."
+                      placeholder={t.support.replyPlaceholder}
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       className="flex-1 px-4 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-800 focus:bg-white text-slate-900"
@@ -371,7 +367,7 @@ export const SupportView: React.FC = () => {
                       className="px-4 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-40"
                     >
                       {isSendingReply ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                      <span>Send</span>
+                      <span>{locale === 'pt-BR' ? 'Enviar' : locale === 'fr-FR' ? 'Envoyer' : 'Send'}</span>
                     </button>
                   </form>
                 ) : (
@@ -432,7 +428,7 @@ export const SupportView: React.FC = () => {
                       <div className="flex items-center sm:flex-col sm:items-end justify-between gap-1 text-[11px] text-slate-400 shrink-0">
                         <span className="flex items-center gap-1">
                           <Clock className="w-3 h-3" />
-                          <span>{new Date(t.createdAt).toLocaleDateString()}</span>
+                          <span>{new Date(t.createdAt).toLocaleDateString(locale)}</span>
                         </span>
                         <span className="font-semibold text-emerald-800 group-hover:underline">View Thread →</span>
                       </div>
@@ -453,7 +449,7 @@ export const SupportView: React.FC = () => {
               <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search FAQs and support articles..."
+                placeholder={t.support.searchFaqs}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700"
@@ -507,7 +503,7 @@ export const SupportView: React.FC = () => {
 
           <form onSubmit={handleCreateTicket} className="space-y-4 mt-6">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Ticket Subject</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t.support.subjectLabel}</label>
               <input
                 type="text"
                 required
@@ -520,7 +516,7 @@ export const SupportView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Category</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">{t.support.categoryLabel}</label>
                 <select
                   value={newCategory}
                   onChange={(e) => setNewCategory(e.target.value as any)}
@@ -535,7 +531,7 @@ export const SupportView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Priority</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">{t.support.priorityLabel}</label>
                 <select
                   value={newPriority}
                   onChange={(e) => setNewPriority(e.target.value as any)}
@@ -550,11 +546,11 @@ export const SupportView: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Detailed Description</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">{t.support.descLabel}</label>
               <textarea
                 required
                 rows={5}
-                placeholder="Please describe your question or issue in detail, including relevant account identifiers or transfer reference numbers..."
+                placeholder={t.support.replyPlaceholder}
                 value={newDescription}
                 onChange={(e) => setNewDescription(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-emerald-800 focus:bg-white text-slate-900 resize-none"
@@ -567,7 +563,7 @@ export const SupportView: React.FC = () => {
                 onClick={() => setActiveTab('TICKETS')}
                 className="px-4 py-2.5 text-xs font-bold text-slate-600 hover:text-slate-800 cursor-pointer"
               >
-                Cancel
+                {t.common.cancel}
               </button>
               <button
                 type="submit"
@@ -575,7 +571,7 @@ export const SupportView: React.FC = () => {
                 className="px-5 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Submit Ticket</span>
+                <span>{t.support.createTicket}</span>
               </button>
             </div>
           </form>

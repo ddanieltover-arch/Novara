@@ -22,6 +22,13 @@ import {
   SupportMessageRecord,
   StatementRecordDto,
   StatementPreviewResult,
+  CardRecordDto,
+  CardTransactionDto,
+  IssueCardInput,
+  UpdateCardControlsInput,
+  SimulateCardSpendInput,
+  CardSpendResult,
+  AdminCardsOverview,
 } from '@novara/shared';
 import {
   RegisterInput,
@@ -412,6 +419,34 @@ export class NovaraApiClient {
     });
   }
 
+  public async getFxRates(): Promise<
+    ApiResponse<{
+      baseCurrency: 'USD';
+      rates: Record<'USD' | 'BRL' | 'XAF', string>;
+      asOf: string;
+      disclaimer: string;
+    }>
+  > {
+    return this.request('/api/v1/transfers/fx-rates', { method: 'GET' });
+  }
+
+  public async convertCurrency(input: {
+    sourceAccountId: string;
+    destinationAccountId: string;
+    amount: string;
+    idempotencyKey?: string;
+  }): Promise<ApiResponse<any>> {
+    return this.request('/api/v1/transfers/convert', {
+      method: 'POST',
+      body: JSON.stringify({
+        sourceAccountId: input.sourceAccountId,
+        destinationAccountId: input.destinationAccountId,
+        amount: input.amount,
+        idempotencyKey: input.idempotencyKey || `fx-${crypto.randomUUID()}`,
+      }),
+    });
+  }
+
   // --- Enterprise Administration & Operations (Stage 2, Prompt 10) ---
   public async getAdminOverview(): Promise<ApiResponse<any>> {
     return this.request<any>('/api/v1/admin/overview', { method: 'GET' });
@@ -511,6 +546,26 @@ export class NovaraApiClient {
     return this.request<any>(`/api/v1/accounts/${id}/close`, {
       method: 'POST',
       body: JSON.stringify({ reason: reason || 'Closed by administrative request' }),
+    });
+  }
+
+  public async adjustAccountBalance(
+    id: string,
+    input: {
+      direction: 'CREDIT' | 'DEBIT';
+      amount: string;
+      reason: string;
+      idempotencyKey?: string;
+    },
+  ): Promise<ApiResponse<any>> {
+    return this.request<any>(`/api/v1/admin/accounts/${id}/adjust`, {
+      method: 'POST',
+      body: JSON.stringify({
+        direction: input.direction,
+        amount: input.amount,
+        reason: input.reason,
+        idempotencyKey: input.idempotencyKey || `adj-${crypto.randomUUID()}`,
+      }),
     });
   }
 
@@ -759,5 +814,99 @@ export class NovaraApiClient {
 
   public getStatementDownloadUrl(token: string): string {
     return `${this.baseUrl}/api/v1/statements/download/${token}`;
+  }
+
+  // ==============================================================================
+  // INTERACTIVE CARDS & LEDGER-BACKED CARD SPENDING
+  // ==============================================================================
+
+  public async listCards(): Promise<
+    ApiResponse<{
+      cards: CardRecordDto[];
+      merchants: Array<{
+        name: string;
+        category: string;
+        channel: 'ONLINE' | 'IN_STORE' | 'INTERNATIONAL';
+        suggestedAmount: Record<'USD' | 'BRL' | 'XAF', string>;
+      }>;
+    }>
+  > {
+    return this.request('/api/v1/cards', { method: 'GET' });
+  }
+
+  public async listCardTransactions(cardId?: string): Promise<ApiResponse<{ transactions: CardTransactionDto[] }>> {
+    const qs = cardId ? `?cardId=${encodeURIComponent(cardId)}` : '';
+    return this.request(`/api/v1/cards/transactions${qs}`, { method: 'GET' });
+  }
+
+  public async getCardDetails(cardId: string, reveal = false): Promise<ApiResponse<CardRecordDto>> {
+    const qs = reveal ? '?reveal=true' : '';
+    return this.request(`/api/v1/cards/${encodeURIComponent(cardId)}${qs}`, { method: 'GET' });
+  }
+
+  public async issueCard(input: IssueCardInput): Promise<ApiResponse<CardRecordDto>> {
+    return this.request('/api/v1/cards', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  public async updateCardControls(
+    cardId: string,
+    input: UpdateCardControlsInput,
+  ): Promise<ApiResponse<CardRecordDto>> {
+    return this.request(`/api/v1/cards/${encodeURIComponent(cardId)}/controls`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  }
+
+  public async freezeCard(cardId: string, reason?: string): Promise<ApiResponse<CardRecordDto>> {
+    return this.request(`/api/v1/cards/${encodeURIComponent(cardId)}/freeze`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  public async unfreezeCard(cardId: string, reason?: string): Promise<ApiResponse<CardRecordDto>> {
+    return this.request(`/api/v1/cards/${encodeURIComponent(cardId)}/unfreeze`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  public async cancelCard(cardId: string, reason?: string): Promise<ApiResponse<CardRecordDto>> {
+    return this.request(`/api/v1/cards/${encodeURIComponent(cardId)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  public async simulateCardSpend(
+    cardId: string,
+    input: SimulateCardSpendInput,
+  ): Promise<ApiResponse<CardSpendResult>> {
+    return this.request(`/api/v1/cards/${encodeURIComponent(cardId)}/spend`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  public async getAdminCardsOverview(): Promise<ApiResponse<AdminCardsOverview>> {
+    return this.request('/api/v1/admin/cards', { method: 'GET' });
+  }
+
+  public async adminFreezeCard(cardId: string, reason?: string): Promise<ApiResponse<CardRecordDto>> {
+    return this.request(`/api/v1/admin/cards/${encodeURIComponent(cardId)}/freeze`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  public async adminUnfreezeCard(cardId: string, reason?: string): Promise<ApiResponse<CardRecordDto>> {
+    return this.request(`/api/v1/admin/cards/${encodeURIComponent(cardId)}/unfreeze`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
   }
 }

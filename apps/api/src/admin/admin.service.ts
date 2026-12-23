@@ -161,9 +161,10 @@ export class AdminService {
     const allCurrenciesBalanced = usdTrial.isBalanced && brlTrial.isBalanced && xafTrial.isBalanced;
 
     const allApps = await onboardingStore.getAllApplications();
-    const pendingApps = allApps.filter((a) => a.status === 'SUBMITTED').length;
+    const pendingApps = allApps.filter((a) => a.status === 'SUBMITTED' || a.status === 'UNDER_REVIEW').length;
 
     const securityEvents = authStore.getSecurityEvents(100);
+    const activeSessions = authStore.getTotalActiveSessions();
 
     return {
       overview: {
@@ -206,7 +207,7 @@ export class AdminService {
       },
       security: {
         totalSecurityEvents: securityEvents.length,
-        activeSessions: 5,
+        activeSessions,
       },
     };
   }

@@ -11,6 +11,7 @@
 
 import type { Request, Response, NextFunction } from 'express';
 import { TransfersService, transfersService } from './transfers.service.ts';
+import { fxConversionService } from './fx-conversion.service.ts';
 import {
   InitiateTransferInputSchema,
   PreviewTransferInputSchema,
@@ -103,6 +104,43 @@ export class TransfersController {
     try {
       const { id } = req.params;
       const result = await this.service.getTransferHistory(id!, req.user!.userId, req.user!.role);
+
+      res.status(200).json({
+        success: true,
+        data: result,
+        meta: { timestamp: new Date().toISOString() },
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public getFxRates = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = fxConversionService.getRates();
+      res.status(200).json({
+        success: true,
+        data: result,
+        meta: { timestamp: new Date().toISOString() },
+      });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public convertCurrency = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { sourceAccountId, destinationAccountId, amount, idempotencyKey } = req.body || {};
+      const result = await fxConversionService.convertCurrency(
+        {
+          sourceAccountId: String(sourceAccountId || ''),
+          destinationAccountId: String(destinationAccountId || ''),
+          amount: String(amount || ''),
+          idempotencyKey: idempotencyKey ? String(idempotencyKey) : undefined,
+        },
+        req.user!.userId,
+        req.user!.role,
+      );
 
       res.status(200).json({
         success: true,

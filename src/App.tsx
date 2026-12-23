@@ -10,9 +10,19 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { CustomerAuthProvider, useCustomerAuth } from './context/CustomerAuthContext.tsx';
+import { CustomerAuthProvider, useCustomerAuth, PersonaKey } from './context/CustomerAuthContext.tsx';
 import { CustomerLayout } from './components/layout/CustomerLayout.tsx';
 import { type NavigationDestination } from './components/layout/Sidebar.tsx';
+
+// Public marketing site & pages
+import { PublicSiteLayout } from './components/marketing/PublicSiteLayout.tsx';
+import { HomePage } from './components/marketing/HomePage.tsx';
+import { AccountsMarketingPage } from './components/marketing/AccountsMarketingPage.tsx';
+import { CardsAndLendingPage } from './components/marketing/CardsAndLendingPage.tsx';
+import { SecurityMarketingPage } from './components/marketing/SecurityMarketingPage.tsx';
+import { AboutMarketingPage } from './components/marketing/AboutMarketingPage.tsx';
+import { ContactMarketingPage } from './components/marketing/ContactMarketingPage.tsx';
+import { type PublicPage } from './i18n/marketingTranslations.ts';
 
 // Customer views
 import { OverviewDashboard } from './components/dashboard/OverviewDashboard.tsx';
@@ -40,6 +50,7 @@ import { StaffManagement } from './components/admin/StaffManagement.tsx';
 import { AuditLogViewer } from './components/admin/AuditLogViewer.tsx';
 import { ReportsAnalytics } from './components/admin/ReportsAnalytics.tsx';
 import { SupportOperations } from './components/admin/SupportOperations.tsx';
+import { CardOperations } from './components/admin/CardOperations.tsx';
 
 // Stage 1 Developer Explorer (preservation)
 import { DeveloperExplorer } from './components/dev/DeveloperExplorer.tsx';
@@ -47,46 +58,132 @@ import { DeveloperExplorer } from './components/dev/DeveloperExplorer.tsx';
 // Shared types
 import { CustomerAccountWithBalance } from '@novara/shared';
 
+type ViewMode = 'marketing' | 'customer' | 'admin';
+
+const PUBLIC_PAGES: PublicPage[] = ['home', 'accounts', 'cards', 'security', 'about', 'contact'];
+
+function parseInitialRoute(): { mode: ViewMode; page: PublicPage } {
+  if (typeof window === 'undefined') {
+    return { mode: 'marketing', page: 'home' };
+  }
+  const raw = window.location.hash.replace(/^#\/?/, '').toLowerCase();
+  if (raw === 'portal' || raw === 'app') return { mode: 'customer', page: 'home' };
+  if (raw === 'admin') return { mode: 'admin', page: 'home' };
+  if (PUBLIC_PAGES.includes(raw as PublicPage)) {
+    return { mode: 'marketing', page: raw as PublicPage };
+  }
+  return { mode: 'marketing', page: 'home' };
+}
+
 function MainApp() {
-  const { user } = useCustomerAuth();
+  const { user, switchPersona } = useCustomerAuth();
 
-  // Mode: 'customer' or 'admin'
-  const isStaffRole = Boolean(
-    user?.role &&
-      ['SUPER_ADMIN', 'COMPLIANCE_OFFICER', 'FINANCE_OPERATOR', 'SUPPORT', 'READ_ONLY_AUDITOR'].includes(
-        user.role,
-      ),
-  );
-
-  const [isAdminMode, setIsAdminMode] = useState<boolean>(false);
+  // Mode: 'marketing', 'customer', or 'admin'
+  const initialRoute = parseInitialRoute();
+  const [viewMode, setViewMode] = useState<ViewMode>(initialRoute.mode);
+  const [publicPage, setPublicPage] = useState<PublicPage>(initialRoute.page);
   const [customerDestination, setCustomerDestination] = useState<NavigationDestination>('overview');
   const [adminDestination, setAdminDestination] = useState<AdminDestination>('overview');
   const [isDevExplorerOpen, setIsDevExplorerOpen] = useState(false);
 
-  // Transfer flow state
+  // Transfer & search navigation state
   const [transferSourceAccount, setTransferSourceAccount] = useState<CustomerAccountWithBalance | null>(null);
+  const [transferDestination, setTransferDestination] = useState<{
+    accountNumber: string;
+    currency?: string;
+    name?: string;
+  } | null>(null);
+  const [accountsSearchSeed, setAccountsSearchSeed] = useState<string>('');
+  const [transactionsSearchSeed, setTransactionsSearchSeed] = useState<string>('');
 
-  // Automatically activate Admin Mode when a staff persona is switched to
+  // Sync URL hash for back/forward browser navigation
   useEffect(() => {
-    if (isStaffRole) {
-      setIsAdminMode(true);
-    } else {
-      setIsAdminMode(false);
+    const targetHash =
+      viewMode === 'customer'
+        ? '#/portal'
+        : viewMode === 'admin'
+          ? '#/admin'
+          : publicPage === 'home'
+            ? '#/'
+            : `#/${publicPage}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
     }
-  }, [user?.role]);
+  }, [viewMode, publicPage]);
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      const next = parseInitialRoute();
+      setViewMode(next.mode);
+      setPublicPage(next.page);
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  // Keep the user's chosen portal view intact rather than silently switching modes/personas.
+  // AdminLayout renders an explicit access prompt if a non-staff session views #/admin.
+
+  const handleEnterCustomerPortal = async (
+    personaOrDest?: PersonaKey,
+    dest: NavigationDestination = 'overview',
+  ) => {
+    if (personaOrDest) {
+      await switchPersona(personaOrDest);
+    } else if (!user) {
+      await switchPersona('cust1');
+    }
+    setCustomerDestination(dest);
+    setViewMode('customer');
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleEnterAdminPortal = () => {
+    setViewMode('admin');
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleNavigatePublicPage = (page: PublicPage) => {
+    setPublicPage(page);
+    setViewMode('marketing');
+  };
 
   const handleCustomerNavigate = (dest: NavigationDestination) => {
     setCustomerDestination(dest);
     if (dest !== 'transfers') {
       setTransferSourceAccount(null);
+      setTransferDestination(null);
+    }
+    if (dest !== 'accounts') {
+      setAccountsSearchSeed('');
+    }
+    if (dest !== 'transactions') {
+      setTransactionsSearchSeed('');
     }
   };
 
   const handleInitiateTransfer = (account?: CustomerAccountWithBalance) => {
+    setTransferDestination(null);
     if (account) {
       setTransferSourceAccount(account);
     }
     setCustomerDestination('transfers');
+  };
+
+  const handleTransferToBeneficiary = (accountNumber: string, currency?: string, name?: string) => {
+    setTransferSourceAccount(null);
+    setTransferDestination({ accountNumber, currency, name });
+    setCustomerDestination('transfers');
+  };
+
+  const handleSearchSelectAccount = (accountNumber: string) => {
+    setAccountsSearchSeed(accountNumber);
+    setCustomerDestination('accounts');
+  };
+
+  const handleSearchSelectTransfer = (reference: string) => {
+    setTransactionsSearchSeed(reference);
+    setCustomerDestination('transactions');
   };
 
   const handleSelectAccount = () => {
@@ -106,22 +203,34 @@ function MainApp() {
             onNavigate={handleCustomerNavigate}
             onSelectAccount={handleSelectAccount}
             onOpenNewAccountModal={handleOpenNewAccountModal}
+            onInitiateTransfer={handleInitiateTransfer}
           />
         );
       case 'accounts':
-        return <AccountsView onInitiateTransfer={handleInitiateTransfer} />;
+        return (
+          <AccountsView
+            onInitiateTransfer={handleInitiateTransfer}
+            initialSearchQuery={accountsSearchSeed}
+          />
+        );
       case 'transfers':
-        return <TransfersView initialSourceAccount={transferSourceAccount} />;
+        return (
+          <TransfersView
+            initialSourceAccount={transferSourceAccount}
+            initialDestinationAccountNumber={transferDestination?.accountNumber}
+            initialDestinationCurrency={transferDestination?.currency}
+            initialDestinationName={transferDestination?.name}
+            onClearDestinationPrefill={() => setTransferDestination(null)}
+          />
+        );
       case 'transactions':
-        return <TransactionsView />;
+        return <TransactionsView initialSearchQuery={transactionsSearchSeed} />;
       case 'cards':
         return <CardsView />;
       case 'beneficiaries':
         return (
           <BeneficiariesView
-            onTransferToBeneficiary={() => {
-              setCustomerDestination('transfers');
-            }}
+            onTransferToBeneficiary={handleTransferToBeneficiary}
           />
         );
       case 'statements':
@@ -138,6 +247,7 @@ function MainApp() {
             onNavigate={handleCustomerNavigate}
             onSelectAccount={handleSelectAccount}
             onOpenNewAccountModal={handleOpenNewAccountModal}
+            onInitiateTransfer={handleInitiateTransfer}
           />
         );
     }
@@ -152,6 +262,8 @@ function MainApp() {
         return <CustomerManagement />;
       case 'accounts':
         return <AccountManagement />;
+      case 'cards':
+        return <CardOperations />;
       case 'transfers':
         return <TransferMonitoring />;
       case 'ledger':
@@ -173,13 +285,60 @@ function MainApp() {
     }
   };
 
+  // Render Public marketing pages
+  const renderPublicPage = () => {
+    switch (publicPage) {
+      case 'accounts':
+        return (
+          <AccountsMarketingPage
+            onEnterCustomerPortal={() => handleEnterCustomerPortal(undefined, 'accounts')}
+          />
+        );
+      case 'cards':
+        return <CardsAndLendingPage />;
+      case 'security':
+        return (
+          <SecurityMarketingPage
+            onEnterCustomerPortal={() => handleEnterCustomerPortal(undefined, 'settings')}
+            onOpenDevExplorer={() => setIsDevExplorerOpen(true)}
+          />
+        );
+      case 'about':
+        return <AboutMarketingPage />;
+      case 'contact':
+        return (
+          <ContactMarketingPage
+            onOpenPortalSupport={() => handleEnterCustomerPortal(undefined, 'support')}
+          />
+        );
+      case 'home':
+      default:
+        return (
+          <HomePage
+            onNavigatePage={handleNavigatePublicPage}
+            onEnterCustomerPortal={() => handleEnterCustomerPortal(undefined, 'overview')}
+          />
+        );
+    }
+  };
+
   return (
     <>
-      {isAdminMode ? (
+      {viewMode === 'marketing' ? (
+        <PublicSiteLayout
+          currentPage={publicPage}
+          onNavigatePage={handleNavigatePublicPage}
+          onEnterCustomerPortal={(persona) => handleEnterCustomerPortal(persona, 'overview')}
+          onEnterAdminPortal={handleEnterAdminPortal}
+          onOpenDevExplorer={() => setIsDevExplorerOpen(true)}
+        >
+          {renderPublicPage()}
+        </PublicSiteLayout>
+      ) : viewMode === 'admin' ? (
         <AdminLayout
           currentDestination={adminDestination}
           onNavigate={(dest) => setAdminDestination(dest)}
-          onSwitchToCustomerPlatform={() => setIsAdminMode(false)}
+          onSwitchToCustomerPlatform={() => setViewMode('customer')}
           onOpenDevExplorer={() => setIsDevExplorerOpen(true)}
         >
           {renderAdminView()}
@@ -189,7 +348,11 @@ function MainApp() {
           currentDestination={customerDestination}
           onNavigate={handleCustomerNavigate}
           onOpenDevExplorer={() => setIsDevExplorerOpen(true)}
-          onSwitchToAdminPortal={() => setIsAdminMode(true)}
+          onSwitchToAdminPortal={handleEnterAdminPortal}
+          onBackToWebsite={() => handleNavigatePublicPage('home')}
+          onSearchSelectAccount={handleSearchSelectAccount}
+          onSearchSelectTransfer={handleSearchSelectTransfer}
+          onSearchSelectBeneficiary={handleTransferToBeneficiary}
         >
           {renderCustomerView()}
         </CustomerLayout>

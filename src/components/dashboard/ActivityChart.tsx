@@ -1,113 +1,174 @@
 /**
- * Novara Financial — Activity & Invariant Analytics Visualization
- * Stage 2, Prompt 09
+ * Novara Financial — Editorial Transfer Activity Chart
+ * Supports switching currencies across loaded transfers and clean hover readout.
  */
 
-import React from 'react';
-import { BarChart3, TrendingUp, CheckCircle2, ShieldCheck } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { BarChart3 } from 'lucide-react';
 import { TransferRecord } from '@novara/shared';
-import { CurrencyDisplay } from '../common/CurrencyDisplay.tsx';
-import Decimal from 'decimal.js';
+import { useTranslation } from '../../i18n/translations.ts';
 
 interface ActivityChartProps {
   transfers: TransferRecord[];
   primaryCurrency?: string;
+  availableCurrencies?: string[];
+  isLoading?: boolean;
 }
 
-export const ActivityChart: React.FC<ActivityChartProps> = ({ transfers, primaryCurrency = 'USD' }) => {
-  if (!transfers || transfers.length === 0) {
+export const ActivityChart: React.FC<ActivityChartProps> = ({
+  transfers,
+  primaryCurrency = 'USD',
+  availableCurrencies = [],
+  isLoading = false,
+}) => {
+  const { t, locale } = useTranslation();
+
+  const currencies = useMemo(() => {
+    const set = new Set<string>(availableCurrencies);
+    transfers.forEach((tr) => {
+      if (tr.currency) set.add(tr.currency);
+    });
+    if (set.size === 0 && primaryCurrency) set.add(primaryCurrency);
+    return Array.from(set);
+  }, [availableCurrencies, transfers, primaryCurrency]);
+
+  const [selectedCurrency, setSelectedCurrency] = useState(primaryCurrency);
+  const [hoveredItem, setHoveredItem] = useState<TransferRecord | null>(null);
+
+  useEffect(() => {
+    if (!currencies.includes(selectedCurrency)) {
+      setSelectedCurrency(currencies[0] || primaryCurrency);
+    }
+  }, [currencies, selectedCurrency, primaryCurrency]);
+
+  const currencyTransfers = useMemo(
+    () => transfers.filter((tr) => tr.currency === selectedCurrency),
+    [transfers, selectedCurrency],
+  );
+
+  const displayItems = useMemo(
+    () => currencyTransfers.slice(0, 7).reverse(),
+    [currencyTransfers],
+  );
+
+  const maxAmount = useMemo(() => {
+    let max = 1;
+    displayItems.forEach((tr) => {
+      const val = parseFloat(tr.amount);
+      if (!Number.isNaN(val) && val > max) max = val;
+    });
+    return max;
+  }, [displayItems]);
+
+  const formatAmount = (amount: string, currency: string) => {
+    const decimals = currency === 'XAF' ? 0 : 2;
+    const num = Number(amount);
+    if (Number.isNaN(num)) return `${amount} ${currency}`;
+    return `${num.toLocaleString(locale, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    })} ${currency}`;
+  };
+
+  if (isLoading) {
     return (
-      <div className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-xs flex flex-col items-center justify-center text-center py-12">
-        <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-800 mb-3 shadow-inner">
-          <BarChart3 className="w-6 h-6" />
-        </div>
-        <h4 className="text-sm font-bold text-slate-800 mb-1">No Activity Data Yet</h4>
-        <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
-          Historical activity curves are calculated strictly from posted double-entry journal entries once transfers are initiated.
-        </p>
+      <div className="bg-white rounded-2xl p-6 border border-slate-200/90 animate-pulse space-y-5">
+        <div className="h-4 w-32 bg-slate-100 rounded" />
+        <div className="h-40 bg-slate-100 rounded-xl" />
       </div>
     );
   }
 
-  // Filter transfers matching primary currency
-  const currencyTransfers = transfers.filter((t) => t.currency === primaryCurrency);
-
-  // Group by last 5 transactions for step progression
-  const displayItems = currencyTransfers.slice(0, 7).reverse();
-
-  let maxAmount = 100;
-  displayItems.forEach((t) => {
-    try {
-      const val = parseFloat(t.amount);
-      if (val > maxAmount) maxAmount = val;
-    } catch (e) {
-      // ignore
-    }
-  });
-
   return (
-    <div className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-xs flex flex-col justify-between">
+    <section className="bg-white rounded-2xl p-6 border border-slate-200/90 flex flex-col justify-between gap-4">
       {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div>
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-            <TrendingUp className="w-4 h-4 text-emerald-700" />
-            <span>Transfer Volume Dynamics</span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-0.5">
-            Verified double-entry journal postings for {primaryCurrency}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold text-slate-950">{t.overview.activityTitle}</h3>
+          <p className="text-xs text-slate-500 mt-0.5 tabular-nums truncate">
+            {hoveredItem
+              ? `${hoveredItem.reference.slice(-6)} · ${formatAmount(hoveredItem.amount, hoveredItem.currency)}`
+              : `${currencyTransfers.length} ${t.overview.transfersRecorded} · ${selectedCurrency}`}
           </p>
         </div>
-        <div className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-          Atomic Ledger Posts
+
+        {currencies.length > 1 && (
+          <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg shrink-0">
+            {currencies.map((code) => (
+              <button
+                key={code}
+                type="button"
+                onClick={() => {
+                  setHoveredItem(null);
+                  setSelectedCurrency(code);
+                }}
+                className={`px-2 py-1 text-[11px] font-mono font-semibold rounded-md transition-colors cursor-pointer ${
+                  selectedCurrency === code
+                    ? 'bg-white text-slate-950 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {code}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Bars or Empty State */}
+      {displayItems.length === 0 ? (
+        <div className="py-10 flex flex-col items-center justify-center text-center">
+          <BarChart3 className="w-6 h-6 text-slate-300 mb-2" strokeWidth={1.5} />
+          <p className="text-xs font-medium text-slate-700">{t.overview.noActivityTitle}</p>
+          <p className="text-xs text-slate-400 mt-0.5 max-w-[210px] leading-relaxed">
+            {t.overview.noActivityDesc}
+          </p>
         </div>
-      </div>
+      ) : (
+        <div
+          className="h-44 flex items-end gap-2.5 pt-4 pb-2 border-b border-slate-100"
+          onMouseLeave={() => setHoveredItem(null)}
+        >
+          {displayItems.map((item, idx) => {
+            const amountNum = parseFloat(item.amount) || 0;
+            const heightPercent = Math.min(100, Math.max(12, (amountNum / maxAmount) * 100));
+            const isCompleted = item.status === 'COMPLETED';
+            const isHovered = hoveredItem?.id === item.id;
 
-      {/* Bar visual representation */}
-      <div className="h-44 flex items-end gap-3 pt-6 pb-2 px-2 border-b border-slate-100">
-        {displayItems.map((item, idx) => {
-          const amountNum = parseFloat(item.amount) || 0;
-          const heightPercent = Math.min(100, Math.max(15, (amountNum / maxAmount) * 100));
-          const isCompleted = item.status === 'COMPLETED';
-
-          return (
-            <div key={item.id || idx} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group relative">
-              {/* Tooltip on hover */}
-              <div className="absolute -top-10 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 text-white text-[10px] rounded-lg px-2 py-1 pointer-events-none whitespace-nowrap shadow-lg z-20 font-mono">
-                {item.amount} {item.currency} ({item.status})
-              </div>
-
-              {/* Bar */}
-              <div className="w-full max-w-[28px] rounded-t-lg transition-all duration-300 relative overflow-hidden flex items-end justify-center" style={{ height: `${heightPercent}%` }}>
+            return (
+              <div
+                key={item.id || idx}
+                onMouseEnter={() => setHoveredItem(item)}
+                className="flex-1 flex flex-col items-center gap-2 h-full justify-end cursor-default"
+              >
                 <div
-                  className={`w-full h-full transition-all ${
-                    isCompleted
-                      ? 'bg-gradient-to-t from-emerald-800 to-emerald-600 group-hover:from-emerald-700 group-hover:to-teal-500'
-                      : 'bg-slate-300'
-                  }`}
-                />
+                  className="w-full max-w-[28px] rounded-t-md transition-opacity duration-150"
+                  style={{ height: `${heightPercent}%` }}
+                >
+                  <div
+                    className={`w-full h-full rounded-t-md transition-colors duration-150 ${
+                      isCompleted
+                        ? isHovered
+                          ? 'bg-emerald-950'
+                          : 'bg-emerald-800/85'
+                        : 'bg-slate-300'
+                    }`}
+                  />
+                </div>
+
+                <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                  {item.reference.slice(-4)}
+                </span>
               </div>
+            );
+          })}
+        </div>
+      )}
 
-              {/* Label */}
-              <span className="text-[10px] font-mono text-slate-400 truncate max-w-[36px]">
-                {item.reference.slice(-4)}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Footer Indicators */}
-      <div className="mt-3 pt-2 flex items-center justify-between text-[11px] text-slate-400">
-        <span className="flex items-center gap-1">
-          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Sum(Debits) === Sum(Credits)</span>
-        </span>
-        <span className="font-semibold text-slate-600">
-          {currencyTransfers.length} Transfers Recorded
-        </span>
-      </div>
-    </div>
+      {/* Quiet Footer */}
+      <p className="text-xs text-slate-500">
+        {t.overview.balancedInvariant}
+      </p>
+    </section>
   );
 };
-

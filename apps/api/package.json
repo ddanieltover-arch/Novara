@@ -2,6 +2,7 @@
   "name": "@novara/api",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "build": "tsc --noEmit",
@@ -11,11 +12,11 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@novara/config": "workspace:*",
-    "@novara/database": "workspace:*",
-    "@novara/financial-engine": "workspace:*",
-    "@novara/shared": "workspace:*",
-    "@novara/validation": "workspace:*",
+    "@novara/config": "*",
+    "@novara/database": "*",
+    "@novara/financial-engine": "*",
+    "@novara/shared": "*",
+    "@novara/validation": "*",
     "dotenv": "^17.2.3",
     "express": "^4.21.2"
   },

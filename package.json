@@ -3,11 +3,16 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "dev": "tsx server.ts",
-    "dev:api": "bun apps/api/src/main.ts",
+    "dev:api": "tsx apps/api/src/main.ts",
     "build": "vite build",
     "start": "tsx server.ts",
+    "postinstall": "prisma generate --schema=packages/database/prisma/schema.prisma || true",
     "test": "bun test",
     "test:auth": "bun test apps/api/src/auth",
     "test:db": "bun test packages/database",
@@ -47,5 +52,9 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

@@ -1,25 +1,27 @@
 /**
  * Novara Financial — Customer Account Details & Audit History Modal
- * Stage 2, Prompt 09
+ * Harmonized light editorial design with EN / PT / FR translations.
  */
 
 import React, { useState, useEffect } from 'react';
 import {
   X,
   Wallet,
-  ShieldCheck,
   ShieldAlert,
   ArrowRightLeft,
-  Calendar,
-  Layers,
-  Lock,
-  CheckCircle,
   Clock,
   Info,
+  Copy,
+  Check,
 } from 'lucide-react';
-import { CustomerAccountWithBalance, AccountStatusHistoryRecord, AccountAuditEvent } from '@novara/shared';
+import {
+  CustomerAccountWithBalance,
+  AccountStatusHistoryRecord,
+  AccountAuditEvent,
+} from '@novara/shared';
 import { CurrencyDisplay } from '../common/CurrencyDisplay.tsx';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { useTranslation } from '../../i18n/translations.ts';
 
 interface AccountDetailsModalProps {
   account: CustomerAccountWithBalance | null;
@@ -33,7 +35,12 @@ export const AccountDetailsModal: React.FC<AccountDetailsModalProps> = ({
   onInitiateTransfer,
 }) => {
   const { apiClient } = useCustomerAuth();
-  const [history, setHistory] = useState<{ statusHistory: AccountStatusHistoryRecord[]; auditEvents: AccountAuditEvent[] }>({
+  const { t, locale } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  const [history, setHistory] = useState<{
+    statusHistory: AccountStatusHistoryRecord[];
+    auditEvents: AccountAuditEvent[];
+  }>({
     statusHistory: [],
     auditEvents: [],
   });
@@ -45,59 +52,76 @@ export const AccountDetailsModal: React.FC<AccountDetailsModalProps> = ({
       apiClient
         .getAccountHistory(account.id)
         .then((res) => {
-          if (res.data) {
-            setHistory(res.data);
-          }
+          if (res.data) setHistory(res.data);
         })
-        .catch((err) => {
-          console.warn('Failed to load account history:', err);
-        })
-        .finally(() => {
-          setLoadingHistory(false);
-        });
+        .catch(() => {})
+        .finally(() => setLoadingHistory(false));
     }
-  }, [account?.id]);
+  }, [account?.id, apiClient]);
 
   if (!account) return null;
 
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(account.accountNumber);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/70 backdrop-blur-xs">
-      <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="p-6 bg-gradient-to-r from-emerald-950 to-slate-900 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-800/80 border border-emerald-600/50 flex items-center justify-center text-white shadow-inner">
-              <Wallet className="w-5 h-5 text-emerald-300" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-950/50 backdrop-blur-xs">
+      <div className="bg-white rounded-2xl max-w-2xl w-full shadow-xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+        {/* Light Editorial Header */}
+        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-900 shrink-0">
+              <Wallet className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="text-lg font-extrabold text-white">
-                  {account.accountType || 'Wallet'} Account
+                <h3 className="font-display text-lg font-medium text-slate-950 truncate">
+                  {t.cards.accountDetailsTitle}
                 </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                <span className="text-[11px] font-mono font-semibold text-emerald-900">
                   {account.currency}
                 </span>
               </div>
-              <p className="text-xs font-mono text-emerald-300/80 mt-0.5">
-                {account.accountNumber}
-              </p>
+              <div className="flex items-center gap-2 mt-0.5">
+                <p className="text-xs font-mono text-slate-500 truncate">{account.accountNumber}</p>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="text-slate-400 hover:text-emerald-900 cursor-pointer shrink-0"
+                  aria-label={t.cards.accountDetailsCopy}
+                >
+                  {copied ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800/60 transition-colors cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-slate-900 rounded-lg cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-6 overflow-y-auto space-y-6">
-          {/* Balance card */}
-          <div className="bg-slate-50 rounded-2xl p-5 border border-slate-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-6 overflow-y-auto space-y-5">
+          {/* Balance */}
+          <div className="bg-slate-50 rounded-xl p-5 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                Derived Available Balance
+              <span className="text-[11px] font-medium text-slate-500 block mb-1">
+                {t.cards.accountDetailsBalance}
               </span>
               <CurrencyDisplay
                 amount={account.balance?.netBalance || '0.0000'}
@@ -106,93 +130,88 @@ export const AccountDetailsModal: React.FC<AccountDetailsModalProps> = ({
                 className="text-slate-950"
                 showCode
               />
-              <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-                <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Anti-Overdraft Protected: Mathematically verified against double-entry journal lines.</span>
-              </p>
             </div>
 
             {account.status === 'ACTIVE' && onInitiateTransfer && (
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   onInitiateTransfer(account);
                 }}
-                className="px-4 py-2.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer self-start sm:self-center shrink-0"
+                className="px-4 py-2 bg-emerald-900 hover:bg-emerald-950 text-white rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5" />
-                <span>Transfer from this Account</span>
+                <span>{t.cards.accountDetailsSend}</span>
               </button>
             )}
           </div>
 
-          {/* Account Details Metadata */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+          {/* Metadata */}
+          <div className="grid grid-cols-3 gap-3 text-xs">
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
-                Status
+              <span className="text-[11px] text-slate-500 block mb-0.5">
+                {t.cards.accountDetailsStatus}
               </span>
-              <span className="text-xs font-bold text-slate-900 capitalize">{account.status}</span>
+              <span className="font-semibold text-slate-900">{account.status}</span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
-                Market & Region
+              <span className="text-[11px] text-slate-500 block mb-0.5">
+                {t.cards.accountDetailsType}
               </span>
-              <span className="text-xs font-bold text-slate-900">{account.market} Market</span>
+              <span className="font-semibold text-slate-900">{account.accountType || 'WALLET'}</span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
-                Created Date
+              <span className="text-[11px] text-slate-500 block mb-0.5">
+                {t.cards.accountDetailsMarket}
               </span>
-              <span className="text-xs font-bold text-slate-900">
-                {new Date(account.createdAt).toLocaleDateString()}
-              </span>
+              <span className="font-semibold text-slate-900">{account.market}</span>
             </div>
           </div>
 
-          {/* Restriction Notice if Restricted */}
+          {/* Restriction Notice */}
           {account.isRestricted && (
-            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3">
-              <ShieldAlert className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs">
+              <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
               <div>
-                <h4 className="text-xs font-bold text-amber-900">Administrative Restriction Active</h4>
-                <p className="text-xs text-amber-800 mt-0.5 leading-relaxed">
-                  {account.restrictionReason || 'This account has an active compliance review or security restriction. Outbound transfers are blocked until administrative clearance.'}
-                </p>
-                <p className="text-[11px] text-amber-700/80 mt-1 italic">
-                  Note: In compliance with banking safety controls, customer accounts cannot override administrative holds.
+                <h4 className="font-semibold text-amber-900">{t.cards.accountDetailsRestriction}</h4>
+                <p className="text-amber-800 mt-0.5">
+                  {account.restrictionReason || t.cards.accountDetailsRestriction}
                 </p>
               </div>
             </div>
           )}
 
-          {/* Account Lifecycle & Audit History */}
+          {/* Status History */}
           <div>
-            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-slate-500" />
-              <span>Immutable Account Status History</span>
+            <h4 className="text-xs font-semibold text-slate-900 mb-2.5 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-slate-500" />
+              <span>{t.cards.accountDetailsHistory}</span>
             </h4>
 
             {loadingHistory ? (
-              <div className="py-6 text-center text-xs text-slate-400">Loading audit history...</div>
+              <div className="py-6 text-center text-xs text-slate-400">…</div>
             ) : history.statusHistory.length === 0 ? (
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 text-center">
-                Initial provisioning state: Account provisioned as <strong>{account.status}</strong>.
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-500 text-center">
+                {t.cards.accountDetailsNoHistory}
               </div>
             ) : (
               <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 text-xs">
                 {history.statusHistory.map((h, i) => (
-                  <div key={h.id || i} className="p-3 flex items-center justify-between hover:bg-slate-50/60">
-                    <div>
-                      <span className="font-bold text-slate-800">
+                  <div
+                    key={h.id || i}
+                    className="p-3 flex items-center justify-between gap-3 hover:bg-slate-50/60"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold text-slate-900">
                         {h.fromStatus} → {h.toStatus}
                       </span>
-                      <p className="text-[11px] text-slate-500 mt-0.5">{h.reason}</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5 truncate">{h.reason}</p>
                     </div>
-                    <span className="text-[10px] text-slate-400 font-mono">
-                      {new Date(h.changedAt).toLocaleDateString()}
+                    <span className="text-[11px] text-slate-400 font-mono shrink-0">
+                      {new Date(h.changedAt).toLocaleDateString(locale)}
                     </span>
                   </div>
                 ))}
@@ -202,20 +221,20 @@ export const AccountDetailsModal: React.FC<AccountDetailsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <div className="flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 text-slate-400" />
-            <span>Simulated internal account for testing and demonstration.</span>
+        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-4 text-[11px] text-slate-500">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="truncate">{t.cards.accountDetailsDisclaimer}</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+            className="px-3.5 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-800 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0"
           >
-            Close
+            {t.cards.accountDetailsClose}
           </button>
         </div>
       </div>
     </div>
   );
 };
-

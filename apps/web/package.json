@@ -10,11 +10,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@novara/api-client": "workspace:*",
-    "@novara/financial-engine": "workspace:*",
-    "@novara/shared": "workspace:*",
-    "@novara/ui": "workspace:*",
-    "@novara/validation": "workspace:*",
+    "@novara/api-client": "*",
+    "@novara/financial-engine": "*",
+    "@novara/shared": "*",
+    "@novara/ui": "*",
+    "@novara/validation": "*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
