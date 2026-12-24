@@ -3,7 +3,7 @@
  * Clean editorial header with live search, real notification previews, and no duplicated dev buttons.
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   Menu,
   Search,
@@ -76,10 +76,15 @@ export const TopNav: React.FC<TopNavProps> = ({
 
   useEffect(() => {
     setSearchDataLoaded(false);
+    setSearchQuery('');
     setSearchAccounts([]);
     setSearchTransfers([]);
     setSearchBeneficiaries([]);
     setNotificationsPreview([]);
+    setShowLangMenu(false);
+    setShowProfileMenu(false);
+    setShowNotificationsPreview(false);
+    setIsSearchOpen(false);
   }, [user?.id]);
 
   useEffect(() => {
@@ -108,29 +113,36 @@ export const TopNav: React.FC<TopNavProps> = ({
   }, []);
 
   const ensureSearchData = async () => {
-    if (searchDataLoaded) return;
+    if (!user || searchDataLoaded) return;
     try {
       const [accRes, trfRes, benRes] = await Promise.allSettled([
         apiClient.getAccounts(),
         apiClient.listTransfers({ limit: 50 }),
         apiClient.getBeneficiaries(),
       ]);
-      if (accRes.status === 'fulfilled' && accRes.value.data) {
+      let anySucceeded = false;
+      if (accRes.status === 'fulfilled' && accRes.value.success && accRes.value.data) {
         setSearchAccounts(accRes.value.data);
+        anySucceeded = true;
       }
-      if (trfRes.status === 'fulfilled' && trfRes.value.data) {
+      if (trfRes.status === 'fulfilled' && trfRes.value.success && trfRes.value.data) {
         setSearchTransfers(trfRes.value.data);
+        anySucceeded = true;
       }
-      if (benRes.status === 'fulfilled' && benRes.value.data) {
+      if (benRes.status === 'fulfilled' && benRes.value.success && benRes.value.data) {
         setSearchBeneficiaries(benRes.value.data.filter((b) => b.status === 'ACTIVE'));
+        anySucceeded = true;
       }
-      setSearchDataLoaded(true);
+      if (anySucceeded) {
+        setSearchDataLoaded(true);
+      }
     } catch {
-      // Non-fatal
+      // Allow retrying on next focus/change
     }
   };
 
-  const loadNotificationsPreview = async () => {
+  const loadNotificationsPreview = useCallback(async () => {
+    if (!user) return;
     setLoadingNotifs(true);
     try {
       const res = await apiClient.getNotifications({ limit: 4 });
@@ -142,13 +154,13 @@ export const TopNav: React.FC<TopNavProps> = ({
     } finally {
       setLoadingNotifs(false);
     }
-  };
+  }, [apiClient, user]);
 
   useEffect(() => {
-    if (showNotificationsPreview) {
-      loadNotificationsPreview();
+    if (showNotificationsPreview && user) {
+      void loadNotificationsPreview();
     }
-  }, [unreadCount]);
+  }, [showNotificationsPreview, unreadCount, user, loadNotificationsPreview]);
 
   const filteredResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

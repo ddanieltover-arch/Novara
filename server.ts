@@ -1,8 +1,24 @@
+import dotenv from 'dotenv';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { createApiApp } from './apps/api/src/main.ts';
+import { authStore } from './apps/api/src/auth/auth-store.service.ts';
 import { databaseService } from '@novara/database';
 import path from 'path';
+
+// Populate unset/empty vars from .env, and in development replace local placeholder DB URLs with .env Neon URLs
+const envParsed = dotenv.config().parsed ?? {};
+const isDevMode = process.env.NODE_ENV !== 'production';
+for (const [key, value] of Object.entries(envParsed)) {
+  const current = process.env[key]?.trim() ?? '';
+  const isLocalDbPlaceholder =
+    isDevMode &&
+    (key === 'DATABASE_URL' || key === 'DIRECT_URL') &&
+    (current.includes('localhost:5432') || current.includes('127.0.0.1:5432'));
+  if (!current || isLocalDbPlaceholder) {
+    process.env[key] = value;
+  }
+}
 
 async function bootstrap() {
   const isProduction = process.env.NODE_ENV === 'production';
@@ -15,6 +31,7 @@ async function bootstrap() {
     if (databaseService.connectionState) {
       console.log('[Novara Financial] Connected to PostgreSQL. Durable persistence active.');
       await databaseService.seedCurrencyCatalog();
+      await authStore.syncUsersFromDatabase();
     }
   } catch (err) {
     console.warn('[Novara Financial] Database connection deferred/unavailable. Using in-memory fallback:', err);

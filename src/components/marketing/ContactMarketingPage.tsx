@@ -2,7 +2,7 @@
  * Novara Financial — Contact & Support Page
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ChevronDown, ChevronUp, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useMarketingTranslation } from '../../i18n/marketingTranslations.ts';
 
@@ -19,27 +19,71 @@ export const ContactMarketingPage: React.FC<ContactMarketingPageProps> = ({
   const [email, setEmail] = useState('');
   const [topic, setTopic] = useState(mt.contact.topics[0]);
   const [message, setMessage] = useState('');
+  const [website, setWebsite] = useState(''); // Honeypot
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [submitted, setSubmitted] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string; email?: string; message?: string }>({});
+  const [submittedRef, setSubmittedRef] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!mt.contact.topics.includes(topic)) {
+      setTopic(mt.contact.topics[0]);
+    }
+  }, [mt.contact.topics, topic]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+
+    const nextFieldErrors: { name?: string; email?: string; message?: string } = {};
     const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-    if (name.trim().length < 2 || !emailOk || message.trim().length < 10) {
+    if (name.trim().length < 2) nextFieldErrors.name = mt.contact.validationError;
+    if (!emailOk) nextFieldErrors.email = mt.contact.validationError;
+    if (message.trim().length < 10) nextFieldErrors.message = mt.contact.validationError;
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
       setError(mt.contact.validationError);
       return;
     }
+
+    setFieldErrors({});
     setError(null);
-    setSubmitted(true);
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/v1/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim(),
+          topic,
+          message: message.trim(),
+          website,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setError(json?.message || mt.contact.validationError);
+        return;
+      }
+      setSubmittedRef(json?.data?.referenceId || 'INQ-RECEIVED');
+    } catch {
+      setError('Unable to send your message right now. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const resetForm = () => {
     setName('');
     setEmail('');
     setMessage('');
+    setWebsite('');
+    setFieldErrors({});
     setError(null);
-    setSubmitted(false);
+    setSubmittedRef(null);
   };
 
   return (
@@ -94,13 +138,16 @@ export const ContactMarketingPage: React.FC<ContactMarketingPageProps> = ({
               {mt.contact.formTitle}
             </h2>
 
-            {submitted ? (
-              <div className="space-y-5 py-4">
+            {submittedRef ? (
+              <div className="space-y-5 py-4" role="status" aria-live="polite">
                 <div className="flex items-start gap-3">
                   <CheckCircle2 className="w-6 h-6 text-emerald-800 shrink-0 mt-0.5" />
                   <div>
                     <h3 className="text-base font-semibold text-slate-950">{mt.contact.successTitle}</h3>
                     <p className="text-sm text-slate-600 leading-relaxed mt-1">{mt.contact.successBody}</p>
+                    <p className="text-xs text-slate-500 mt-2">
+                      Reference: <span className="font-mono font-semibold text-slate-900">{submittedRef}</span>
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-4 pt-2">
@@ -123,11 +170,28 @@ export const ContactMarketingPage: React.FC<ContactMarketingPageProps> = ({
             ) : (
               <form onSubmit={handleSubmit} noValidate className="space-y-5">
                 {error && (
-                  <div className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-sm text-rose-800 flex items-start gap-2.5">
+                  <div
+                    id="contact-form-error"
+                    role="alert"
+                    className="p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-sm text-rose-800 flex items-start gap-2.5"
+                  >
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{error}</span>
                   </div>
                 )}
+
+                {/* Honeypot anti-spam field */}
+                <div aria-hidden="true" className="hidden">
+                  <label htmlFor="contact-website">Website</label>
+                  <input
+                    id="contact-website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                  />
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -137,6 +201,11 @@ export const ContactMarketingPage: React.FC<ContactMarketingPageProps> = ({
                     <input
                       id="contact-name"
                       type="text"
+                      required
+                      maxLength={120}
+                      autoComplete="name"
+                      aria-invalid={Boolean(fieldErrors.name)}
+                      aria-describedby={fieldErrors.name ? 'contact-form-error' : undefined}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder={mt.contact.namePlaceholder}
@@ -150,6 +219,12 @@ export const ContactMarketingPage: React.FC<ContactMarketingPageProps> = ({
                     <input
                       id="contact-email"
                       type="email"
+                      required
+                      maxLength={200}
+                      autoComplete="email"
+                      inputMode="email"
+                      aria-invalid={Boolean(fieldErrors.email)}
+                      aria-describedby={fieldErrors.email ? 'contact-form-error' : undefined}
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder={mt.contact.emailPlaceholder}
@@ -181,6 +256,10 @@ export const ContactMarketingPage: React.FC<ContactMarketingPageProps> = ({
                   <textarea
                     id="contact-message"
                     rows={4}
+                    required
+                    maxLength={4000}
+                    aria-invalid={Boolean(fieldErrors.message)}
+                    aria-describedby={fieldErrors.message ? 'contact-form-error' : undefined}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder={mt.contact.messagePlaceholder}
@@ -190,9 +269,10 @@ export const ContactMarketingPage: React.FC<ContactMarketingPageProps> = ({
 
                 <button
                   type="submit"
-                  className="px-6 py-3 bg-emerald-900 hover:bg-emerald-950 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                  disabled={submitting}
+                  className="px-6 py-3 bg-emerald-900 hover:bg-emerald-950 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
                 >
-                  {mt.contact.submitBtn}
+                  {submitting ? 'Sending…' : mt.contact.submitBtn}
                 </button>
               </form>
             )}

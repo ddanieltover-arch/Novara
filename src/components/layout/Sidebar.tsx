@@ -20,7 +20,7 @@ import {
   Shield,
   ExternalLink,
 } from 'lucide-react';
-import { useCustomerAuth, PRESET_PERSONAS } from '../../context/CustomerAuthContext.tsx';
+import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
 import { useTranslation } from '../../i18n/translations.ts';
 
 export type NavigationDestination =
@@ -52,7 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   unreadNotificationsCount = 0,
   onOpenDevExplorer,
 }) => {
-  const { user, logout, switchPersona } = useCustomerAuth();
+  const { user, logout } = useCustomerAuth();
   const { t } = useTranslation();
 
   const navItems = [
@@ -60,7 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounts', label: t.nav.accounts, icon: Wallet },
     { id: 'transfers', label: t.nav.transfers, icon: ArrowRightLeft },
     { id: 'transactions', label: t.nav.transactions, icon: Receipt },
-    { id: 'cards', label: t.nav.cards, icon: CreditCard, meta: t.common.comingSoon },
+    { id: 'cards', label: t.nav.cards, icon: CreditCard },
     { id: 'beneficiaries', label: t.nav.beneficiaries, icon: Users },
     { id: 'statements', label: t.nav.statements, icon: FileText },
     {
@@ -74,12 +74,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ] as const;
 
   const displayName = user?.email ? user.email.split('@')[0].replace(/[._]/g, ' ') : 'Member';
-  const currentPersonaKey =
-    user?.email === PRESET_PERSONAS.cust2.email
-      ? 'cust2'
-      : user?.email === PRESET_PERSONAS.sophia.email
-        ? 'sophia'
-        : 'cust1';
 
   return (
     <aside
@@ -170,8 +164,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {collapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
       </button>
 
-      {/* Member Snippet & Persona Switcher */}
-      <div className="p-3.5 border-t border-slate-200/80 bg-slate-50/60 space-y-3">
+      {/* Member Profile & Sign Out */}
+      <div className="p-3.5 border-t border-slate-200/80 bg-slate-50/60">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-full bg-emerald-900 flex items-center justify-center font-semibold text-white text-xs shrink-0">
             {displayName.slice(0, 2).toUpperCase()}
@@ -194,24 +188,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           )}
         </div>
-
-        {!collapsed && (
-          <div>
-            <label htmlFor="sidebar-persona" className="text-[11px] font-medium text-slate-500 block mb-1">
-              {t.nav.demoPersona}
-            </label>
-            <select
-              id="sidebar-persona"
-              value={currentPersonaKey}
-              onChange={(e) => switchPersona(e.target.value as any)}
-              className="w-full bg-white border border-slate-200 text-slate-800 text-xs rounded-lg px-2.5 py-1.5 focus:outline-hidden focus:ring-2 focus:ring-emerald-800/20 focus:border-emerald-800 cursor-pointer"
-            >
-              <option value="cust1">Alex Rivera (US · USD)</option>
-              <option value="cust2">Mateo Silva (Brazil · BRL)</option>
-              <option value="sophia">Sophia Martinez (VIP · USD)</option>
-            </select>
-          </div>
-        )}
       </div>
     </aside>
   );

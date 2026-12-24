@@ -26,7 +26,7 @@ describe('Novara Financial — Enterprise Administration & RBAC (Stage 2, Prompt
   let app: any;
 
   beforeEach(() => {
-    process.env.NODE_ENV = 'development';
+    process.env.NODE_ENV = 'test';
     process.env.APP_ENV = 'local';
     customerAccountRepository.clearForTesting();
     onboardingStore.clearForTesting();

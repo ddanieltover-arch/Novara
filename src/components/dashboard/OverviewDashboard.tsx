@@ -16,13 +16,14 @@ import {
   ShieldAlert,
   Lock,
 } from 'lucide-react';
-import { CustomerAccountWithBalance, TransferRecord } from '@novara/shared';
+import { CustomerAccountWithBalance, TransferRecord, CardTransactionDto } from '@novara/shared';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
 import { useTranslation } from '../../i18n/translations.ts';
 import { subscribeSyncEvents } from '../../utils/liveSync.ts';
 import { PortfolioSummaryCard } from './PortfolioSummaryCard.tsx';
 import { AccountCard } from './AccountCard.tsx';
 import { ActivityChart } from './ActivityChart.tsx';
+import { CashFlowTrendChart } from './CashFlowTrendChart.tsx';
 import { CurrencyDisplay } from '../common/CurrencyDisplay.tsx';
 import { AccountDetailsModal } from '../accounts/AccountDetailsModal.tsx';
 import { TransactionDetailsModal } from '../transactions/TransactionDetailsModal.tsx';
@@ -42,11 +43,12 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   onOpenNewAccountModal,
   onInitiateTransfer,
 }) => {
-  const { user, apiClient } = useCustomerAuth();
+  const { user, apiClient, preferredCurrency } = useCustomerAuth();
   const { t, locale } = useTranslation();
 
   const [accounts, setAccounts] = useState<CustomerAccountWithBalance[]>([]);
   const [transfers, setTransfers] = useState<TransferRecord[]>([]);
+  const [cardTransactions, setCardTransactions] = useState<CardTransactionDto[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -58,47 +60,68 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
   const [selectedTransaction, setSelectedTransaction] = useState<TransferRecord | null>(null);
 
   const loadDashboardData = useCallback(async () => {
+    if (!user) {
+      setAccounts([]);
+      setTransfers([]);
+      setCardTransactions([]);
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     setFetchError(null);
     try {
-      const [accRes, trfRes] = await Promise.allSettled([
+      const [accRes, trfRes, cardTxRes] = await Promise.allSettled([
         apiClient.getAccounts(),
-        apiClient.listTransfers({ limit: 20 }),
+        apiClient.listTransfers({ limit: 100 }),
+        apiClient.listCardTransactions(),
       ]);
 
-      let failedCount = 0;
-      if (accRes.status === 'fulfilled' && accRes.value.data) {
+      const failedSections: string[] = [];
+      if (accRes.status === 'fulfilled' && accRes.value.success && accRes.value.data) {
         setAccounts(accRes.value.data);
       } else {
-        failedCount += 1;
+        failedSections.push('accounts');
       }
 
-      if (trfRes.status === 'fulfilled' && trfRes.value.data) {
+      if (trfRes.status === 'fulfilled' && trfRes.value.success && trfRes.value.data) {
         setTransfers(trfRes.value.data);
       } else {
-        failedCount += 1;
+        failedSections.push('transfers');
       }
 
-      if (failedCount === 2) {
-        setFetchError('Unable to load your accounts and activity right now.');
+      if (cardTxRes.status === 'fulfilled' && cardTxRes.value.success && cardTxRes.value.data?.transactions) {
+        setCardTransactions(cardTxRes.value.data.transactions);
+      }
+
+      if (failedSections.length > 0) {
+        setFetchError(
+          failedSections.length === 2
+            ? 'Unable to load your accounts and activity right now.'
+            : `Unable to load your ${failedSections[0]} right now.`,
+        );
       }
     } catch {
       setFetchError('Unable to load your accounts and activity right now.');
     } finally {
       setIsLoading(false);
     }
-  }, [apiClient]);
+  }, [apiClient, user]);
 
   useEffect(() => {
+    if (!user) {
+      setAccounts([]);
+      setTransfers([]);
+      setCardTransactions([]);
+      setFetchError(null);
+      setIsLoading(false);
+      return;
+    }
+
     loadDashboardData();
     const onFocus = () => loadDashboardData();
     window.addEventListener('focus', onFocus);
     const unsubscribe = subscribeSyncEvents((evt) => {
-      if (
-        !evt.targetCustomerId ||
-        !user?.id ||
-        evt.targetCustomerId === user.id
-      ) {
+      if (!evt.targetCustomerId || evt.targetCustomerId === user.id) {
         loadDashboardData();
       }
     });
@@ -106,7 +129,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       window.removeEventListener('focus', onFocus);
       unsubscribe();
     };
-  }, [loadDashboardData, user?.id]);
+  }, [loadDashboardData, user]);
 
   const alertAccounts = useMemo(
     () =>
@@ -296,6 +319,16 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         onToggleHideBalances={() => setHideBalances((v) => !v)}
       />
 
+      {/* Spending & Cash-Flow Trend Analysis (Recharts) */}
+      <CashFlowTrendChart
+        transfers={transfers}
+        cardTransactions={cardTransactions}
+        availableCurrencies={availableCurrencies}
+        hideBalances={hideBalances}
+        isLoading={isLoading}
+        onNavigate={onNavigate}
+      />
+
       {/* Accounts Grid */}
       <section>
         <div className="flex items-baseline justify-between gap-4 mb-3.5">
@@ -482,7 +515,11 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
         <div className="lg:col-span-4 space-y-6">
           <ActivityChart
             transfers={transfers}
-            primaryCurrency={accounts[0]?.currency || 'USD'}
+            primaryCurrency={
+              availableCurrencies.includes(preferredCurrency)
+                ? preferredCurrency
+                : accounts[0]?.currency || preferredCurrency || 'USD'
+            }
             availableCurrencies={availableCurrencies}
             isLoading={isLoading}
           />

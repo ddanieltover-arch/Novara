@@ -22,6 +22,11 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "db:validate": "prisma validate --schema=packages/database/prisma/schema.prisma",
+    "db:generate": "prisma generate --schema=packages/database/prisma/schema.prisma",
+    "db:push": "prisma db push --schema=packages/database/prisma/schema.prisma",
+    "db:migrate": "prisma migrate deploy --schema=packages/database/prisma/schema.prisma",
+    "db:migrate:dev": "prisma migrate dev --schema=packages/database/prisma/schema.prisma",
+    "db:studio": "prisma studio --schema=packages/database/prisma/schema.prisma",
     "db:up": "docker compose up -d",
     "clean": "rm -rf dist"
   },
@@ -35,6 +40,8 @@
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "recharts": "^3.11.3",
+    "resend": "^6.51.2",
     "vite": "^8.3.0",
     "zod": "^3.24.2"
   },
@@ -52,9 +59,5 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
-  },
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ]
+  }
 }

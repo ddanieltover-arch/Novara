@@ -34,7 +34,7 @@ describe('Novara Financial — Internal Transfers & Transaction Processing (Stag
   let app: any;
 
   beforeEach(async () => {
-    process.env.NODE_ENV = 'development';
+    process.env.NODE_ENV = 'test';
     process.env.APP_ENV = 'local';
     customerAccountRepository.clearForTesting();
     transferRepository.clearForTesting();

@@ -157,6 +157,13 @@ export class AuthService {
       throw genericError;
     }
 
+    if (user.status === 'SUSPENDED' || user.status === 'DEACTIVATED') {
+      this.logger.warn('Login blocked: account inactive', { userId: user.id, status: user.status });
+      const inactiveError: any = new Error('This account has been deactivated or suspended.');
+      inactiveError.status = 403;
+      throw inactiveError;
+    }
+
     // Check account lockout
     if (user.lockedUntil && user.lockedUntil > new Date()) {
       const remainingSeconds = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 1000);
@@ -216,12 +223,11 @@ export class AuthService {
       lastLoginAt: new Date(),
     });
 
-    // Check if MFA is required or enabled
+    // Check if MFA is enabled on this account
     const mfaRecord = this.store.getMfaRecord(user.id);
-    const privilegedRoles = ['SUPER_ADMIN', 'COMPLIANCE_OFFICER', 'FINANCE_OPERATOR'];
-    const isMfaEnforced = privilegedRoles.includes(user.role);
+    const hasEnrolledMfa = Boolean(mfaRecord && mfaRecord.isEnabled);
 
-    if ((mfaRecord && mfaRecord.isEnabled) || isMfaEnforced) {
+    if (hasEnrolledMfa) {
       if (!input.mfaCode) {
         // Return MFA challenge requirement
         const sessionToken = crypto.randomBytes(24).toString('hex');
@@ -241,8 +247,8 @@ export class AuthService {
       }
     }
 
-    // Generate tokens and create session
-    const tokens = this.createSessionAndIssueTokens(user, meta, true);
+    // Generate tokens and create session (mfaVerified reflects actual MFA completion)
+    const tokens = this.createSessionAndIssueTokens(user, meta, hasEnrolledMfa);
 
     this.store.recordSecurityEvent('LOGIN_SUCCESS', {
       userId: user.id,

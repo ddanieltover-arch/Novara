@@ -10,9 +10,17 @@ export const EnvironmentSchema = z.object({
   ADMIN_PORT: z.coerce.number().int().positive().default(3002),
   CORS_ORIGIN: z.string().default('http://localhost:3000,http://localhost:3002'),
   DATABASE_URL: z
-    .string()
-    .url()
+    .preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.string().url().optional(),
+    )
     .default('postgresql://novara_dev_user:novara_dev_password_only_for_local_mock@localhost:5432/novara_dev_db?schema=public'),
+  DIRECT_URL: z
+    .preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.string().url().optional(),
+    )
+    .optional(),
   REDIS_URL: z.string().url().default('redis://localhost:6379'),
   JWT_SECRET: z
     .string()

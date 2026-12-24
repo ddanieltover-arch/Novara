@@ -35,6 +35,7 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onTransfer
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Form states
   const [newName, setNewName] = useState('');
@@ -104,11 +105,8 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onTransfer
   };
 
   const handleRemove = async (id: string) => {
-    if (!window.confirm(t.beneficiaries.confirmRemove)) {
-      return;
-    }
-
     setDeletingId(id);
+    setConfirmDeleteId(null);
     try {
       await apiClient.deleteBeneficiary(id);
       setBeneficiaries((prev) => prev.filter((b) => b.id !== id));
@@ -264,14 +262,37 @@ export const BeneficiariesView: React.FC<BeneficiariesViewProps> = ({ onTransfer
                   </button>
                 )}
 
-                <button
-                  onClick={() => handleRemove(b.id)}
-                  disabled={deletingId === b.id}
-                  className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer ml-auto disabled:opacity-50"
-                  title={t.beneficiaries.removeTitle}
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                {confirmDeleteId === b.id ? (
+                  <div className="flex items-center gap-1.5 ml-auto">
+                    <button
+                      type="button"
+                      onClick={() => handleRemove(b.id)}
+                      disabled={deletingId === b.id}
+                      className="px-2.5 py-1 text-[11px] font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                      aria-label={t.beneficiaries.confirmRemove}
+                    >
+                      {deletingId === b.id ? '…' : t.beneficiaries.removeTitle}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+                    >
+                      {t.common.cancel}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(b.id)}
+                    disabled={deletingId === b.id}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer ml-auto disabled:opacity-50"
+                    title={t.beneficiaries.removeTitle}
+                    aria-label={t.beneficiaries.removeTitle}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           ))}

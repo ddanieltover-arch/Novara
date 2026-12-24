@@ -10,7 +10,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { CustomerAuthProvider, useCustomerAuth, PersonaKey } from './context/CustomerAuthContext.tsx';
+import { CustomerAuthProvider } from './context/CustomerAuthContext.tsx';
 import { CustomerLayout } from './components/layout/CustomerLayout.tsx';
 import { type NavigationDestination } from './components/layout/Sidebar.tsx';
 
@@ -51,6 +51,8 @@ import { AuditLogViewer } from './components/admin/AuditLogViewer.tsx';
 import { ReportsAnalytics } from './components/admin/ReportsAnalytics.tsx';
 import { SupportOperations } from './components/admin/SupportOperations.tsx';
 import { CardOperations } from './components/admin/CardOperations.tsx';
+import { SocialProofPanel } from './components/admin/SocialProofPanel.tsx';
+import { EmailOperationsPanel } from './components/admin/EmailOperationsPanel.tsx';
 
 // Stage 1 Developer Explorer (preservation)
 import { DeveloperExplorer } from './components/dev/DeveloperExplorer.tsx';
@@ -76,8 +78,6 @@ function parseInitialRoute(): { mode: ViewMode; page: PublicPage } {
 }
 
 function MainApp() {
-  const { user, switchPersona } = useCustomerAuth();
-
   // Mode: 'marketing', 'customer', or 'admin'
   const initialRoute = parseInitialRoute();
   const [viewMode, setViewMode] = useState<ViewMode>(initialRoute.mode);
@@ -124,15 +124,7 @@ function MainApp() {
   // Keep the user's chosen portal view intact rather than silently switching modes/personas.
   // AdminLayout renders an explicit access prompt if a non-staff session views #/admin.
 
-  const handleEnterCustomerPortal = async (
-    personaOrDest?: PersonaKey,
-    dest: NavigationDestination = 'overview',
-  ) => {
-    if (personaOrDest) {
-      await switchPersona(personaOrDest);
-    } else if (!user) {
-      await switchPersona('cust1');
-    }
+  const handleEnterCustomerPortal = (dest: NavigationDestination = 'overview') => {
     setCustomerDestination(dest);
     setViewMode('customer');
     window.scrollTo({ top: 0 });
@@ -278,6 +270,10 @@ function MainApp() {
         return <AuditLogViewer />;
       case 'reports':
         return <ReportsAnalytics />;
+      case 'public-notices':
+        return <SocialProofPanel />;
+      case 'email-log':
+        return <EmailOperationsPanel />;
       case 'support':
         return <SupportOperations />;
       default:
@@ -291,7 +287,7 @@ function MainApp() {
       case 'accounts':
         return (
           <AccountsMarketingPage
-            onEnterCustomerPortal={() => handleEnterCustomerPortal(undefined, 'accounts')}
+            onEnterCustomerPortal={() => handleEnterCustomerPortal('accounts')}
           />
         );
       case 'cards':
@@ -299,7 +295,7 @@ function MainApp() {
       case 'security':
         return (
           <SecurityMarketingPage
-            onEnterCustomerPortal={() => handleEnterCustomerPortal(undefined, 'settings')}
+            onEnterCustomerPortal={() => handleEnterCustomerPortal('settings')}
             onOpenDevExplorer={() => setIsDevExplorerOpen(true)}
           />
         );
@@ -308,7 +304,7 @@ function MainApp() {
       case 'contact':
         return (
           <ContactMarketingPage
-            onOpenPortalSupport={() => handleEnterCustomerPortal(undefined, 'support')}
+            onOpenPortalSupport={() => handleEnterCustomerPortal('support')}
           />
         );
       case 'home':
@@ -316,7 +312,7 @@ function MainApp() {
         return (
           <HomePage
             onNavigatePage={handleNavigatePublicPage}
-            onEnterCustomerPortal={() => handleEnterCustomerPortal(undefined, 'overview')}
+            onEnterCustomerPortal={() => handleEnterCustomerPortal('overview')}
           />
         );
     }
@@ -328,7 +324,7 @@ function MainApp() {
         <PublicSiteLayout
           currentPage={publicPage}
           onNavigatePage={handleNavigatePublicPage}
-          onEnterCustomerPortal={(persona) => handleEnterCustomerPortal(persona, 'overview')}
+          onEnterCustomerPortal={() => handleEnterCustomerPortal('overview')}
           onEnterAdminPortal={handleEnterAdminPortal}
           onOpenDevExplorer={() => setIsDevExplorerOpen(true)}
         >

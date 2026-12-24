@@ -58,18 +58,13 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
     return;
   }
 
-  // Development convenience: Support simulated tokens for seeded test personas ONLY in development/test
+  // Automated test convenience: Support simulated tokens ONLY in NODE_ENV=test
   if (token.startsWith('sim-token-')) {
-    const isDevOrTest =
-      process.env.NODE_ENV === 'development' ||
-      process.env.NODE_ENV === 'test' ||
-      process.env.APP_ENV === 'local';
-
-    if (!isDevOrTest) {
+    if (process.env.NODE_ENV !== 'test') {
       res.status(401).json({
         success: false,
         statusCode: 401,
-        message: 'Simulated tokens are strictly forbidden outside development/test environments.',
+        message: 'Simulated tokens are disabled. Please sign in with a valid account.',
         error: 'UnauthorizedSimulatedTokenProhibited',
         timestamp: new Date().toISOString(),
         path: req.originalUrl,

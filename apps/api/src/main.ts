@@ -18,6 +18,8 @@ import { supportController } from './support/support.controller.ts';
 import { supportAdminController } from './support/support-admin.controller.ts';
 import { statementsController } from './statements/statements.controller.ts';
 import { cardsController } from './cards/cards.controller.ts';
+import { socialProofController } from './social-proof/social-proof.controller.ts';
+import { emailController } from './email/email.controller.ts';
 import {
   authenticate,
   requireRoles,
@@ -35,6 +37,12 @@ export function createApiApp(options: { isStandalone?: boolean } = {}): { app: E
   const app = express();
 
   app.use(securityHeadersMiddleware);
+  // Resend webhook requires raw unparsed JSON bytes for Svix signature verification
+  app.post(
+    `${env.API_PREFIX}/webhooks/resend`,
+    express.raw({ type: 'application/json' }),
+    emailController.handleResendWebhook,
+  );
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
@@ -85,6 +93,9 @@ export function createApiApp(options: { isStandalone?: boolean } = {}): { app: E
 
   const apiRouter = express.Router();
   apiRouter.get('/health', healthController.getHealth);
+  apiRouter.get('/social-proof', socialProofController.getPublicFeed);
+  apiRouter.post('/contact', emailController.submitContact);
+  apiRouter.get('/dev/emails/preview', emailController.devPreviewTemplate);
 
   // Authentication & Session Routes
   const authRouter = express.Router();
@@ -273,7 +284,7 @@ export function createApiApp(options: { isStandalone?: boolean } = {}): { app: E
   adminRouter.get(
     '/staff',
     authenticate,
-    requireRoles('SUPER_ADMIN', 'SUPPORT', 'READ_ONLY_AUDITOR'),
+    requireRoles('SUPER_ADMIN', 'READ_ONLY_AUDITOR'),
     adminController.listStaff,
   );
   adminRouter.post(
@@ -321,6 +332,25 @@ export function createApiApp(options: { isStandalone?: boolean } = {}): { app: E
     readOnlyAuditorGuard,
     requireRoles('SUPER_ADMIN', 'COMPLIANCE_OFFICER', 'SUPPORT'),
     cardsController.unfreezeCard,
+  );
+  adminRouter.get(
+    '/social-proof/preview',
+    authenticate,
+    requireRoles('SUPER_ADMIN', 'COMPLIANCE_OFFICER', 'FINANCE_OPERATOR', 'SUPPORT', 'READ_ONLY_AUDITOR'),
+    socialProofController.getAdminPreview,
+  );
+  adminRouter.get(
+    '/emails/logs',
+    authenticate,
+    requireRoles('SUPER_ADMIN', 'COMPLIANCE_OFFICER', 'FINANCE_OPERATOR', 'SUPPORT', 'READ_ONLY_AUDITOR'),
+    emailController.getAdminEmailLogs,
+  );
+  adminRouter.post(
+    '/emails/:id/resend',
+    authenticate,
+    readOnlyAuditorGuard,
+    requireRoles('SUPER_ADMIN', 'SUPPORT', 'FINANCE_OPERATOR'),
+    emailController.resendEmail,
   );
   adminRouter.use('/support', supportAdminController.router);
 

@@ -31,6 +31,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
   const [error, setError] = useState<string | null>(null);
 
   const fetchOverview = useCallback(async (silent = false) => {
+    if (!user) return;
     if (!silent) setIsLoading(true);
     setError(null);
     try {
@@ -45,9 +46,14 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
     } finally {
       if (!silent) setIsLoading(false);
     }
-  }, [apiClient]);
+  }, [apiClient, user]);
 
   useEffect(() => {
+    if (!user) {
+      setMetrics(null);
+      setIsLoading(false);
+      return;
+    }
     fetchOverview();
     const onFocus = () => fetchOverview(true);
     window.addEventListener('focus', onFocus);
@@ -56,7 +62,7 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
       window.removeEventListener('focus', onFocus);
       unsubscribe();
     };
-  }, [fetchOverview, user?.id]);
+  }, [fetchOverview, user]);
 
   if (isLoading) {
     return (
@@ -99,10 +105,29 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
     (overview.suspendedAccounts || 0) +
     (overview.closedAccounts || 0);
 
-  const allBalanced = CURRENCY_META.every(
-    ({ code }) => financialOperations.ledgerIntegrity?.[code]?.netDelta === '0.0000' ||
-      financialOperations.ledgerIntegrity?.[code]?.isBalanced !== false,
+  const isIntegrityBalanced = (entry: any): boolean | null => {
+    if (!entry) return null;
+    if (typeof entry.isBalanced === 'boolean') return entry.isBalanced;
+    const parsedDelta = Number(entry.netDelta);
+    if (Number.isFinite(parsedDelta)) return parsedDelta === 0;
+    return null;
+  };
+
+  const currencyStatuses = CURRENCY_META.map(({ code }) =>
+    isIntegrityBalanced(financialOperations?.ledgerIntegrity?.[code]),
   );
+  const allBalanced = currencyStatuses.every((status) => status === true);
+  const anyUnavailable = currencyStatuses.some((status) => status === null);
+
+  const formatVolume = (code: 'USD' | 'BRL' | 'XAF', raw?: string) => {
+    const num = Number(raw || 0);
+    if (!Number.isFinite(num)) return code === 'XAF' ? '0' : '0.00';
+    const decimals = code === 'XAF' ? 0 : 2;
+    return num.toLocaleString('en-US', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+  };
 
   return (
     <div className="space-y-8">
@@ -191,6 +216,11 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
                 <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
                 <span className="text-xl font-semibold text-emerald-900">Balanced</span>
               </>
+            ) : anyUnavailable ? (
+              <>
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
+                <span className="text-xl font-semibold text-amber-800">Unavailable</span>
+              </>
             ) : (
               <>
                 <AlertTriangle className="w-5 h-5 text-rose-700 shrink-0" />
@@ -199,7 +229,11 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
             )}
           </div>
           <div className="text-xs text-slate-500 mt-3">
-            Debits equal credits in 3 currencies
+            {allBalanced
+              ? 'Debits equal credits in 3 currencies'
+              : anyUnavailable
+                ? 'Ledger integrity data incomplete'
+                : 'One or more currencies out of balance'}
           </div>
         </button>
       </div>
@@ -225,8 +259,15 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
 
         <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-100">
           {CURRENCY_META.map(({ code, label, symbol }, index) => {
-            const integrity = financialOperations.ledgerIntegrity?.[code];
-            const balanced = integrity?.netDelta === '0.0000' || integrity?.isBalanced !== false;
+            const integrity = financialOperations?.ledgerIntegrity?.[code];
+            const balancedState = isIntegrityBalanced(integrity);
+            const isBalanced = balancedState === true;
+            const statusLabel =
+              balancedState === true
+                ? 'Balanced'
+                : balancedState === null
+                  ? 'Unavailable'
+                  : 'Out of balance';
             return (
               <div
                 key={code}
@@ -236,14 +277,22 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
                   <span className="text-xs font-medium text-slate-500">
                     {code} · {label}
                   </span>
-                  <span className={`text-[11px] font-medium ${balanced ? 'text-emerald-800' : 'text-rose-700'}`}>
-                    {balanced ? 'Balanced' : 'Out of balance'}
+                  <span
+                    className={`text-[11px] font-medium ${
+                      isBalanced
+                        ? 'text-emerald-800'
+                        : balancedState === null
+                          ? 'text-amber-700'
+                          : 'text-rose-700'
+                    }`}
+                  >
+                    {statusLabel}
                   </span>
                 </div>
 
                 <div className="text-2xl font-semibold text-slate-950 font-mono tabular-nums mt-2">
                   {symbol}
-                  {financialOperations.volumeByCurrency?.[code] || '0.00'}
+                  {formatVolume(code, financialOperations?.volumeByCurrency?.[code])}
                 </div>
 
                 <dl className="mt-4 space-y-1.5 text-xs font-mono tabular-nums text-slate-600">
@@ -257,8 +306,16 @@ export const AdminOverview: React.FC<AdminOverviewProps> = ({ onNavigate }) => {
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-slate-400 font-sans">Net delta</dt>
-                    <dd className={balanced ? 'text-emerald-800 font-medium' : 'text-rose-700 font-medium'}>
-                      {integrity?.netDelta || '0.0000'}
+                    <dd
+                      className={
+                        isBalanced
+                          ? 'text-emerald-800 font-medium'
+                          : balancedState === null
+                            ? 'text-amber-700 font-medium'
+                            : 'text-rose-700 font-medium'
+                      }
+                    >
+                      {integrity?.netDelta ?? '—'}
                     </dd>
                   </div>
                 </dl>

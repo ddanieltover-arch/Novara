@@ -4,10 +4,11 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Bell, X } from 'lucide-react';
+import { Bell, X, ArrowLeft, Loader2 } from 'lucide-react';
 import { Sidebar, NavigationDestination } from './Sidebar.tsx';
 import { TopNav } from './TopNav.tsx';
 import { MobileNav } from './MobileNav.tsx';
+import { AuthPanel } from '../auth/AuthPanel.tsx';
 import { useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
 import { useTranslation } from '../../i18n/translations.ts';
 import { subscribeSyncEvents, SyncEventPayload } from '../../utils/liveSync.ts';
@@ -36,7 +37,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
   onSearchSelectTransfer,
   onSearchSelectBeneficiary,
 }) => {
-  const { apiClient, user, refreshUserProfile } = useCustomerAuth();
+  const { apiClient, user, token, isLoading, refreshUserProfile } = useCustomerAuth();
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -44,6 +45,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
   const [liveNotice, setLiveNotice] = useState<SyncEventPayload | null>(null);
 
   const loadUnreadCount = useCallback(async () => {
+    if (!user || !token) return;
     try {
       const res = await apiClient.getUnreadNotificationCount();
       if (res.success && res.data) {
@@ -52,9 +54,15 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
     } catch {
       // Keep previous count on transient errors
     }
-  }, [apiClient]);
+  }, [apiClient, user, token]);
 
   useEffect(() => {
+    if (!user || !token) {
+      setUnreadCount(0);
+      setLiveNotice(null);
+      return;
+    }
+
     loadUnreadCount();
     const interval = window.setInterval(loadUnreadCount, 10000);
     const onFocus = () => {
@@ -63,7 +71,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
     window.addEventListener('focus', onFocus);
 
     const unsubscribe = subscribeSyncEvents((evt) => {
-      const matchesUser = !evt.targetCustomerId || !user?.id || evt.targetCustomerId === user.id;
+      const matchesUser = !evt.targetCustomerId || evt.targetCustomerId === user.id;
       if (matchesUser) {
         loadUnreadCount();
         if (evt.type === 'COMPLIANCE_UPDATED') {
@@ -80,7 +88,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
       window.removeEventListener('focus', onFocus);
       unsubscribe();
     };
-  }, [loadUnreadCount, user?.id, currentDestination, refreshUserProfile]);
+  }, [loadUnreadCount, user?.id, token, currentDestination, refreshUserProfile]);
 
   const handleOpenLiveNotice = () => {
     if (!liveNotice) return;
@@ -95,6 +103,62 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
     }
     setLiveNotice(null);
   };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <Loader2 className="w-6 h-6 animate-spin text-emerald-900" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900">
+        <header className="h-16 bg-white border-b border-slate-200/80 px-5 sm:px-8 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onBackToWebsite}
+            className="font-display text-2xl font-medium tracking-tight text-slate-950 hover:text-emerald-900 transition-colors cursor-pointer"
+          >
+            Novara
+          </button>
+          {onSwitchToAdminPortal && (
+            <button
+              type="button"
+              onClick={onSwitchToAdminPortal}
+              className="text-xs font-medium text-slate-600 hover:text-slate-950 cursor-pointer"
+            >
+              {t.nav.adminPortal}
+            </button>
+          )}
+        </header>
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-8 shadow-xs">
+            <AuthPanel
+              mode="customer"
+              title="Sign in to Novara"
+              subtitle="Access your accounts, transfers, cards, and statements with your account credentials."
+              footer={
+                onBackToWebsite ? (
+                  <div className="pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={onBackToWebsite}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-950 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back to website</span>
+                    </button>
+                  </div>
+                ) : undefined
+              }
+            />
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900 selection:bg-emerald-100 selection:text-emerald-950">
@@ -163,7 +227,7 @@ export const CustomerLayout: React.FC<CustomerLayoutProps> = ({
             {children}
           </main>
 
-          {/* Subtle Demo Disclaimer Footer */}
+          {/* Platform Footer */}
           <footer className="py-4 px-6 pb-20 sm:pb-4 sm:pr-48 border-t border-slate-200/80 text-[11px] text-slate-500 bg-white">
             <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
               <span>{t.common.footerNotice}</span>

@@ -92,6 +92,7 @@ export class NovaraApiClient {
 
     const response = await fetch(url, {
       ...options,
+      credentials: 'same-origin',
       headers,
     });
 
@@ -140,10 +141,10 @@ export class NovaraApiClient {
     return res;
   }
 
-  public async refreshToken(refreshToken: string): Promise<ApiResponse<{ tokens: AuthTokens }>> {
+  public async refreshToken(refreshToken?: string): Promise<ApiResponse<{ tokens: AuthTokens }>> {
     const res = await this.request<{ tokens: AuthTokens }>('/api/v1/auth/refresh', {
       method: 'POST',
-      body: JSON.stringify({ refreshToken }),
+      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
     });
     if (res.data?.tokens?.accessToken) {
       this.setAccessToken(res.data.tokens.accessToken);

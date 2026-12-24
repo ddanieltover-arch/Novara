@@ -64,6 +64,7 @@ export interface AuthResponseData {
   user: UserAuthProfile;
   tokens?: AuthTokens;
   mfaRequired?: boolean;
+  requiresMfa?: boolean;
   sessionToken?: string;
   message?: string;
 }

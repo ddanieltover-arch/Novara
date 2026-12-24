@@ -34,7 +34,7 @@ describe('Novara Financial — Customer Account Provisioning Module (Stage 1, Pr
   let app: any;
 
   beforeEach(() => {
-    process.env.NODE_ENV = 'development';
+    process.env.NODE_ENV = 'test';
     process.env.APP_ENV = 'local';
     customerAccountRepository.clearForTesting();
     onboardingStore.clearForTesting();

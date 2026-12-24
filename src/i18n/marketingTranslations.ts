@@ -28,11 +28,11 @@ const en = {
   },
   authModal: {
     title: 'Enter Novara Financial',
-    subtitle: 'Choose a sample member profile to explore the live workspace, or open the operations console.',
-    continueAs: 'Enter Workspace',
-    individualLabel: 'Individual Accounts',
+    subtitle: 'Sign in or create an account to access your multi-currency workspace.',
+    continueAs: 'Sign In',
+    individualLabel: 'Member Accounts',
     operationsLabel: 'Staff & Operations',
-    note: 'Simulated session tokens rotate automatically in-browser for safe previewing.',
+    note: 'Sessions use secure HTTP-only cookies and rotating access tokens.',
     close: 'Close',
   },
   home: {
@@ -310,11 +310,11 @@ const pt: MarketingTranslations = {
   },
   authModal: {
     title: 'Acessar a Novara Financial',
-    subtitle: 'Escolha um perfil de demonstração para explorar o portal ou abra o console de operações.',
-    continueAs: 'Entrar no Portal',
-    individualLabel: 'Contas Individuais',
+    subtitle: 'Entre ou crie uma conta para acessar seu espaço multimoeda.',
+    continueAs: 'Entrar',
+    individualLabel: 'Contas de Membro',
     operationsLabel: 'Equipe e Operações',
-    note: 'Tokens de sessão simulados alternam localmente no navegador para visualização segura.',
+    note: 'As sessões usam cookies HTTP-only seguros e tokens de acesso rotativos.',
     close: 'Fechar',
   },
   home: {
@@ -551,11 +551,11 @@ const fr: MarketingTranslations = {
   },
   authModal: {
     title: 'Accéder à Novara Financial',
-    subtitle: 'Sélectionnez un profil de démonstration ou ouvrez la console d’opérations.',
-    continueAs: 'Ouvrir l’espace',
-    individualLabel: 'Comptes Particuliers',
+    subtitle: 'Connectez-vous ou créez un compte pour accéder à votre espace multidevise.',
+    continueAs: 'Connexion',
+    individualLabel: 'Comptes Membres',
     operationsLabel: 'Équipe & Opérations',
-    note: 'Les jetons de session simulés tournent localement dans le navigateur.',
+    note: 'Les sessions utilisent des cookies HTTP-only sécurisés et des jetons rotatifs.',
     close: 'Fermer',
   },
   home: {

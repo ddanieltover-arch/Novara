@@ -7,12 +7,14 @@
 import React, { useState, useEffect } from 'react';
 import { Menu, X, ArrowUpRight } from 'lucide-react';
 import { PublicPage, useMarketingTranslation } from '../../i18n/marketingTranslations.ts';
-import { PersonaKey, PRESET_PERSONAS, SupportedLanguage } from '../../context/CustomerAuthContext.tsx';
+import { SupportedLanguage, useCustomerAuth } from '../../context/CustomerAuthContext.tsx';
+import { AuthPanel } from '../auth/AuthPanel.tsx';
+import { SocialProofToast } from './SocialProofToast.tsx';
 
 interface PublicSiteLayoutProps {
   currentPage: PublicPage;
   onNavigatePage: (page: PublicPage) => void;
-  onEnterCustomerPortal: (personaKey?: PersonaKey) => Promise<void> | void;
+  onEnterCustomerPortal: () => Promise<void> | void;
   onEnterAdminPortal: () => void;
   onOpenDevExplorer: () => void;
   children: React.ReactNode;
@@ -27,9 +29,9 @@ export const PublicSiteLayout: React.FC<PublicSiteLayoutProps> = ({
   children,
 }) => {
   const { mt, language, setLanguage } = useMarketingTranslation();
+  const { user, logout } = useCustomerAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signInModalOpen, setSignInModalOpen] = useState(false);
-  const [enteringPersona, setEnteringPersona] = useState<string | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -56,17 +58,6 @@ export const PublicSiteLayout: React.FC<PublicSiteLayoutProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handlePersonaSelect = async (key: PersonaKey) => {
-    setEnteringPersona(key);
-    try {
-      await onEnterCustomerPortal(key);
-      setSignInModalOpen(false);
-    } finally {
-      setEnteringPersona(null);
-    }
-  };
-
-  const customerPersonas: PersonaKey[] = ['cust1', 'cust2', 'sophia'];
   const langOptions: Array<{ code: SupportedLanguage; label: string }> = [
     { code: 'en', label: 'English' },
     { code: 'pt', label: 'Português' },
@@ -317,36 +308,44 @@ export const PublicSiteLayout: React.FC<PublicSiteLayoutProps> = ({
             </div>
 
             <div className="p-6 space-y-5">
-              <div>
-                <p className="text-xs font-semibold text-slate-500 mb-3">
-                  {mt.authModal.individualLabel}
-                </p>
-                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
-                  {customerPersonas.map((key) => {
-                    const p = PRESET_PERSONAS[key];
-                    const busy = enteringPersona === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        disabled={Boolean(enteringPersona)}
-                        onClick={() => handlePersonaSelect(key)}
-                        className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left bg-white hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-60"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">{p.label}</p>
-                          <p className="text-xs text-slate-500 font-mono truncate">{p.email}</p>
-                        </div>
-                        <span className="text-xs font-semibold text-emerald-800 whitespace-nowrap shrink-0">
-                          {busy ? '...' : mt.authModal.continueAs}
-                        </span>
-                      </button>
-                    );
-                  })}
+              {user ? (
+                <div className="space-y-4">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <p className="text-xs font-medium text-slate-500">Signed in as</p>
+                    <p className="text-sm font-semibold text-slate-950 truncate mt-0.5">{user.email}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">{user.market} · {user.role}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignInModalOpen(false);
+                        onEnterCustomerPortal();
+                      }}
+                      className="flex-1 py-2.5 px-4 bg-emerald-900 hover:bg-emerald-950 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                    >
+                      {mt.footer.customerPortal}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void logout()}
+                      className="py-2.5 px-4 border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-lg transition-colors cursor-pointer"
+                    >
+                      Sign Out
+                    </button>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <AuthPanel
+                  mode="customer"
+                  onSuccess={() => {
+                    setSignInModalOpen(false);
+                    onEnterCustomerPortal();
+                  }}
+                />
+              )}
 
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-4">
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-4">
                 <span className="text-xs font-semibold text-slate-500">
                   {mt.authModal.operationsLabel}
                 </span>
@@ -362,12 +361,17 @@ export const PublicSiteLayout: React.FC<PublicSiteLayoutProps> = ({
                   <ArrowUpRight className="w-4 h-4" />
                 </button>
               </div>
-
-              <p className="text-xs text-slate-500 leading-relaxed">{mt.authModal.note}</p>
             </div>
           </div>
         </div>
       )}
+      {/* Privacy-first, truthful public platform notice toast */}
+      <SocialProofToast
+        currentPage={currentPage}
+        language={language}
+        onNavigatePage={handleNav}
+        suppressed={signInModalOpen || mobileMenuOpen}
+      />
     </div>
   );
 };

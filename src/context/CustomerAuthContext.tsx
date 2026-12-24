@@ -1,24 +1,36 @@
 /**
- * Novara Financial — Customer Authentication & Session Context
- * Stage 2, Prompt 09
+ * Novara Financial — Authentication & Session Context
+ * Real email/password + MFA authentication backed by /api/v1/auth/*.
+ * Zero demo accounts, zero preset personas, zero simulated token fallbacks.
+ * Access tokens stay in memory; session restore uses the httpOnly refresh cookie.
  */
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { NovaraApiClient } from '@novara/api-client';
 import { UserAuthProfile, SessionInfo } from '@novara/shared';
 
 export type SupportedLanguage = 'en' | 'pt' | 'fr';
 export type DisplayCurrency = 'USD' | 'BRL' | 'XAF';
 
-export type PersonaKey =
-  | 'cust1'
-  | 'cust2'
-  | 'sophia'
-  | 'admin'
-  | 'compliance'
-  | 'operator'
-  | 'support'
-  | 'auditor';
+export interface LoginResult {
+  ok: boolean;
+  user?: UserAuthProfile;
+  requiresMfa?: boolean;
+  error?: string;
+}
+
+export interface RegisterResult {
+  ok: boolean;
+  message?: string;
+  error?: string;
+}
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  role: 'INDIVIDUAL' | 'BUSINESS';
+  market: 'US' | 'BR' | 'CM';
+}
 
 export interface CustomerAuthContextValue {
   user: UserAuthProfile | null;
@@ -30,9 +42,10 @@ export interface CustomerAuthContextValue {
   setPreferredCurrency: (currency: DisplayCurrency) => void;
   isLoading: boolean;
   error: string | null;
-  login: (email: string, password?: string) => Promise<boolean>;
+  clearError: () => void;
+  login: (email: string, password: string, mfaCode?: string) => Promise<LoginResult>;
+  register: (payload: RegisterPayload) => Promise<RegisterResult>;
   logout: () => Promise<void>;
-  switchPersona: (personaKey: PersonaKey) => Promise<void>;
   refreshUserProfile: () => Promise<void>;
   sessions: SessionInfo[];
   fetchSessions: () => Promise<void>;
@@ -40,67 +53,9 @@ export interface CustomerAuthContextValue {
 }
 
 const API_BASE_URL = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+const SESSION_HINT_KEY = 'novara_has_session';
 
 const CustomerAuthContext = createContext<CustomerAuthContextValue | undefined>(undefined);
-
-export const PRESET_PERSONAS: Record<PersonaKey, { id: string; email: string; label: string; role: string; market: string }> = {
-  cust1: {
-    id: 'usr-ind-001',
-    email: 'individual@novara.dev',
-    label: 'Alex Rivera (US — Individual)',
-    role: 'INDIVIDUAL',
-    market: 'US',
-  },
-  cust2: {
-    id: 'usr-ind-002',
-    email: 'individual.brazil@novara.dev',
-    label: 'Mateo Silva (Brazil — Individual)',
-    role: 'INDIVIDUAL',
-    market: 'BR',
-  },
-  sophia: {
-    id: 'usr-ind-003',
-    email: 'sophia.recipient@novara.dev',
-    label: 'Sophia Martinez (US — Verified VIP)',
-    role: 'INDIVIDUAL',
-    market: 'US',
-  },
-  admin: {
-    id: 'usr-adm-003',
-    email: 'admin@novara.dev',
-    label: 'Elena Vance (Super Admin)',
-    role: 'SUPER_ADMIN',
-    market: 'US',
-  },
-  compliance: {
-    id: 'usr-cmp-004',
-    email: 'compliance@novara.dev',
-    label: 'Marcus Thorne (Compliance Officer)',
-    role: 'COMPLIANCE_OFFICER',
-    market: 'US',
-  },
-  operator: {
-    id: 'usr-ops-005',
-    email: 'operator@novara.dev',
-    label: 'David Chen (Finance Operator)',
-    role: 'FINANCE_OPERATOR',
-    market: 'US',
-  },
-  support: {
-    id: 'usr-sup-006',
-    email: 'support@novara.dev',
-    label: 'Sarah Jenkins (Support Specialist)',
-    role: 'SUPPORT',
-    market: 'US',
-  },
-  auditor: {
-    id: 'usr-aud-007',
-    email: 'auditor@novara.dev',
-    label: 'Rachel Adams (Read-Only Auditor)',
-    role: 'READ_ONLY_AUDITOR',
-    market: 'US',
-  },
-};
 
 export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [apiClient] = useState(() => new NovaraApiClient({ baseUrl: API_BASE_URL }));
@@ -112,13 +67,29 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [error, setError] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
 
-  // Initialize or restore session
+  const clearSessionState = useCallback(() => {
+    apiClient.setAccessToken(null);
+    setToken(null);
+    setUser(null);
+    setSessions([]);
+    try {
+      localStorage.removeItem(SESSION_HINT_KEY);
+      localStorage.removeItem('novara_customer_token');
+      localStorage.removeItem('novara_customer_user');
+    } catch {
+      // Non-fatal
+    }
+  }, [apiClient]);
+
+  // Restore UI preferences and (only if a real session cookie flag exists) refresh access token
   useEffect(() => {
     const initializeAuth = async () => {
       setIsLoading(true);
       try {
-        const savedToken = localStorage.getItem('novara_customer_token');
-        const savedUser = localStorage.getItem('novara_customer_user');
+        // Purge any legacy token/demo session artifacts stored by older versions
+        localStorage.removeItem('novara_customer_token');
+        localStorage.removeItem('novara_customer_user');
+
         const savedLang = localStorage.getItem('novara_lang') as SupportedLanguage;
         const savedCurrency = localStorage.getItem('novara_preferred_currency') as DisplayCurrency;
 
@@ -129,29 +100,44 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
           setPreferredCurrencyState(savedCurrency);
         }
 
-        if (savedToken && savedUser) {
-          apiClient.setAccessToken(savedToken);
-          setToken(savedToken);
-          setUser(JSON.parse(savedUser));
-        } else {
-          // Default to Alex Rivera (cust1) for seamless demonstration if no session saved
-          await switchPersona('cust1');
+        const hasSessionHint = localStorage.getItem(SESSION_HINT_KEY) === '1';
+        if (hasSessionHint) {
+          try {
+            const refreshRes = await apiClient.refreshToken();
+            const accessToken = refreshRes.data?.tokens?.accessToken;
+            if (accessToken) {
+              apiClient.setAccessToken(accessToken);
+              setToken(accessToken);
+              const meRes = await apiClient.getMe();
+              if (meRes.data?.user) {
+                setUser(meRes.data.user);
+              } else {
+                clearSessionState();
+              }
+            } else {
+              clearSessionState();
+            }
+          } catch {
+            clearSessionState();
+          }
         }
-      } catch (err: any) {
-        console.warn('[CustomerAuth] Auto-login error:', err);
-        // Fallback default
-        await switchPersona('cust1');
+      } catch {
+        clearSessionState();
       } finally {
         setIsLoading(false);
       }
     };
 
-    initializeAuth();
-  }, []);
+    void initializeAuth();
+  }, [apiClient, clearSessionState]);
 
   const changeLanguage = (lang: SupportedLanguage) => {
     setLanguage(lang);
-    localStorage.setItem('novara_lang', lang);
+    try {
+      localStorage.setItem('novara_lang', lang);
+    } catch {
+      // Non-fatal
+    }
   };
 
   const changePreferredCurrency = (currency: DisplayCurrency) => {
@@ -163,11 +149,28 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   };
 
-  const login = async (email: string, password = 'password123'): Promise<boolean> => {
-    setIsLoading(true);
+  const clearError = () => setError(null);
+
+  const login = async (email: string, password: string, mfaCode?: string): Promise<LoginResult> => {
     setError(null);
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail || !password) {
+      const msg = 'Email and password are required.';
+      setError(msg);
+      return { ok: false, error: msg };
+    }
+
     try {
-      const res = await apiClient.login({ email, password });
+      const res = await apiClient.login({
+        email: trimmedEmail,
+        password,
+        ...(mfaCode?.trim() ? { mfaCode: mfaCode.trim() } : {}),
+      });
+
+      if (res.data?.requiresMfa || res.data?.mfaRequired) {
+        return { ok: false, requiresMfa: true, user: res.data.user };
+      }
+
       if (res.data?.tokens?.accessToken && res.data?.user) {
         const accessToken = res.data.tokens.accessToken;
         const profile = res.data.user;
@@ -175,65 +178,59 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         apiClient.setAccessToken(accessToken);
         setToken(accessToken);
         setUser(profile);
-
-        localStorage.setItem('novara_customer_token', accessToken);
-        localStorage.setItem('novara_customer_user', JSON.stringify(profile));
-        return true;
+        try {
+          localStorage.setItem(SESSION_HINT_KEY, '1');
+        } catch {
+          // Non-fatal
+        }
+        return { ok: true, user: profile };
       }
-      return false;
+
+      const fallbackMsg = 'Unable to sign in. Please try again.';
+      setError(fallbackMsg);
+      return { ok: false, error: fallbackMsg };
     } catch (err: any) {
-      setError(err?.message || 'Login failed');
-      return false;
-    } finally {
-      setIsLoading(false);
+      const msg = err?.message || 'Invalid credentials. Please verify your email and password.';
+      setError(msg);
+      return { ok: false, error: msg };
     }
   };
 
-  const switchPersona = async (personaKey: PersonaKey) => {
-    const persona = PRESET_PERSONAS[personaKey];
-    if (!persona) return;
-
-    setIsLoading(true);
+  const register = async (payload: RegisterPayload): Promise<RegisterResult> => {
     setError(null);
     try {
-      const success = await login(persona.email, 'TestPassword123!');
-      if (!success) {
-        throw new Error('Standard password login fallback');
+      const res = await apiClient.register({
+        email: payload.email.trim().toLowerCase(),
+        password: payload.password,
+        role: payload.role,
+        market: payload.market,
+      });
+      if (res.success) {
+        return {
+          ok: true,
+          message:
+            res.data?.message || 'Account created. You can now sign in with your email and password.',
+        };
       }
-    } catch {
-      // In development mode, set authenticated simulated bearer token directly
-      const simToken = `sim-token-${persona.id}`;
-      const userProfile: UserAuthProfile = {
-        id: persona.id,
-        email: persona.email,
-        role: persona.role as any,
-        status: 'ACTIVE',
-        market: persona.market,
-        isEmailVerified: true,
-        mfaEnabled: false,
-        createdAt: new Date().toISOString(),
-      };
-      apiClient.setAccessToken(simToken);
-      setToken(simToken);
-      setUser(userProfile);
-      localStorage.setItem('novara_customer_token', simToken);
-      localStorage.setItem('novara_customer_user', JSON.stringify(userProfile));
-    } finally {
-      setIsLoading(false);
+      const msg = 'Unable to create your account. Please try again.';
+      setError(msg);
+      return { ok: false, error: msg };
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to create your account.';
+      setError(msg);
+      return { ok: false, error: msg };
     }
   };
 
   const logout = async () => {
     try {
-      await apiClient.logout();
-    } catch (err) {
+      if (token) {
+        await apiClient.logout();
+      }
+    } catch {
       // Non-fatal
     } finally {
-      apiClient.setAccessToken(null);
-      setToken(null);
-      setUser(null);
-      localStorage.removeItem('novara_customer_token');
-      localStorage.removeItem('novara_customer_user');
+      clearSessionState();
     }
   };
 
@@ -243,30 +240,36 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       const res = await apiClient.getMe();
       if (res.data?.user) {
         setUser(res.data.user);
-        localStorage.setItem('novara_customer_user', JSON.stringify(res.data.user));
       }
-    } catch (err) {
-      console.warn('Failed to refresh user profile:', err);
+    } catch (err: any) {
+      if (err?.status === 401) {
+        clearSessionState();
+      }
     }
   };
 
   const fetchSessions = async () => {
+    if (!token) {
+      setSessions([]);
+      return;
+    }
     try {
       const res = await apiClient.getSessions();
       if (res.data?.sessions) {
         setSessions(res.data.sessions);
       }
-    } catch (err) {
-      console.warn('Failed to fetch active sessions:', err);
+    } catch {
+      setSessions([]);
     }
   };
 
   const revokeSession = async (sessionId: string): Promise<boolean> => {
+    if (!token) return false;
     try {
       await apiClient.revokeSession(sessionId);
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
       return true;
-    } catch (err) {
+    } catch {
       return false;
     }
   };
@@ -283,9 +286,10 @@ export const CustomerAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         setPreferredCurrency: changePreferredCurrency,
         isLoading,
         error,
+        clearError,
         login,
+        register,
         logout,
-        switchPersona,
         refreshUserProfile,
         sessions,
         fetchSessions,
@@ -304,4 +308,3 @@ export const useCustomerAuth = (): CustomerAuthContextValue => {
   }
   return context;
 };
-

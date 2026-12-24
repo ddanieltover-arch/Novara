@@ -21,6 +21,8 @@ import {
   Lock,
   Sliders,
   CreditCard,
+  Globe,
+  Mail,
 } from 'lucide-react';
 import { UserRole } from '@novara/shared';
 
@@ -36,6 +38,8 @@ export type AdminDestination =
   | 'staff'
   | 'audit'
   | 'reports'
+  | 'public-notices'
+  | 'email-log'
   | 'support';
 
 interface AdminSidebarProps {
@@ -146,6 +150,20 @@ const NAV_ITEMS: NavItemConfig[] = [
     label: 'Reports',
     icon: BarChart3,
     roles: ['SUPER_ADMIN', 'FINANCE_OPERATOR', 'COMPLIANCE_OFFICER', 'READ_ONLY_AUDITOR'],
+    section: 'Insights',
+  },
+  {
+    id: 'public-notices',
+    label: 'Public Notices',
+    icon: Globe,
+    roles: ALL_STAFF_ROLES,
+    section: 'Insights',
+  },
+  {
+    id: 'email-log',
+    label: 'Email Log',
+    icon: Mail,
+    roles: ALL_STAFF_ROLES,
     section: 'Insights',
   },
 ];

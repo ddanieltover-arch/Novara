@@ -31,27 +31,17 @@ export class AuthStoreService {
   private devOutbox: SimulatedEmailMessage[] = [];
 
   constructor(private readonly db: DatabaseService = databaseService) {
-    const isDevOrTest =
-      process.env.NODE_ENV === 'development' ||
-      process.env.NODE_ENV === 'test' ||
-      process.env.APP_ENV === 'local';
-
-    if (isDevOrTest) {
+    if (process.env.NODE_ENV === 'test') {
       this.seedDevelopmentAccounts();
     }
   }
 
   /**
-   * Safe development accounts seeded with hashed passwords. Strictly prohibited in staging/prod.
+   * Safe test accounts seeded with hashed passwords. Strictly prohibited outside automated tests.
    */
   public async seedDevelopmentAccounts(): Promise<void> {
-    const isDevOrTest =
-      process.env.NODE_ENV === 'development' ||
-      process.env.NODE_ENV === 'test' ||
-      process.env.APP_ENV === 'local';
-
-    if (!isDevOrTest) {
-      throw new Error('Security Violation: Development accounts cannot be seeded in non-development environments.');
+    if (process.env.NODE_ENV !== 'test') {
+      throw new Error('Security Violation: Development accounts cannot be seeded outside NODE_ENV=test.');
     }
 
     this.users.clear();
@@ -96,7 +86,10 @@ export class AuthStoreService {
       };
       this.users.set(acc.id, devRecord);
 
-      if (this.db.connectionState) {
+      const isRemoteNeon = (process.env.DATABASE_URL || '').includes('neon.tech');
+      const allowDbSeed = !isRemoteNeon || process.env.ALLOW_DB_TEST_SEED === 'true';
+
+      if (this.db.connectionState && allowDbSeed) {
         dbPromises.push(
           this.db.prisma.user
             .upsert({

@@ -51,9 +51,15 @@ export function verifyEnvironmentSafety(customUrl?: string, customEnv?: string):
   }
 
   // Production protection: prevents accidental wipes or test execution against production URLs
-  if (dbUrl) {
+  // Neon dev/test branches (*.neon.tech) are allowed unless labeled prod/production or APP_ENV=production.
+  if (dbUrl && dbUrl.trim() !== '') {
     const lowerUrl = dbUrl.toLowerCase();
-    const isProductionUrl = lowerUrl.includes('prod') || lowerUrl.includes('production') || lowerUrl.includes('rds.amazonaws.com') || lowerUrl.includes('supabase.co');
+    const isProductionUrl =
+      lowerUrl.includes('prod') ||
+      lowerUrl.includes('production') ||
+      lowerUrl.includes('rds.amazonaws.com') ||
+      lowerUrl.includes('supabase.co') ||
+      (lowerUrl.includes('neon.tech') && appEnv === 'production');
     if (isProductionUrl && (nodeEnv === 'test' || process.env?.RUNNING_TESTS === 'true' || process.env?.NODE_ENV === 'test')) {
       throw new EnvironmentConfigurationError(
         `CRITICAL SAFETY VIOLATION: Refusing to execute destructive operations or tests against a production database URL.`,
